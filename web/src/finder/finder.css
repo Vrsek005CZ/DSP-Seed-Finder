@@ -1411,6 +1411,456 @@ svg {
     margin: 8px 12px 0;
 }
 
+/* ---------- the galaxy of a seed ---------- */
+.fx-shell.galaxy {
+    grid-template-columns: 284px minmax(0, 1fr) 400px;
+}
+.gx {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+.gx[hidden] {
+    display: none;
+}
+.gx-top {
+    flex: none;
+    display: flex;
+    align-items: baseline;
+    gap: 22px;
+    padding: 10px var(--pad) 8px;
+    border-bottom: 1px solid var(--line);
+}
+.gx-top button {
+    color: var(--hot);
+    font-weight: 600;
+}
+.gx-top button:hover,
+.gx-name button:hover,
+.gx-failed button:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.gx-seed {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    font-size: 12px;
+    color: var(--ink2);
+}
+.gx-seed input {
+    width: 8.4ch;
+    padding: 0;
+    font-size: 34px;
+    line-height: 40px;
+    color: var(--big);
+    background: none;
+    border: 0;
+    border-bottom: 1px dotted var(--dot);
+}
+.gx-seed input:focus {
+    outline: none;
+    border-bottom: 1px solid var(--ink);
+}
+.gx-seed.bad input {
+    color: var(--warn);
+    border-color: var(--warn);
+}
+.gx-busy {
+    font-size: 12px;
+    color: var(--ink3);
+    opacity: 0;
+}
+/* Usually it is too quick to be worth a message. */
+.gx-busy.on {
+    opacity: 1;
+    transition: opacity 0.2s 0.35s;
+}
+.gx-stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+}
+.gx-map {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    outline: none;
+}
+.gx-map:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--dot);
+}
+.gx-map.over {
+    cursor: pointer;
+}
+.gx-map.drag {
+    cursor: grabbing;
+}
+.gx-map :is(.gx-svg, .real, .gx-labels, .gx-ghost, .gx-ghost > *) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+.gx-map :is(.gx-svg, .real, .gx-ghost, .gx-ghost *) {
+    pointer-events: none;
+}
+.gx-map .ring,
+.gx-map .orbit {
+    fill: none;
+    stroke: var(--ink2);
+    stroke-opacity: 0.28;
+}
+.gx-map .orbit.moon {
+    stroke-opacity: 0.2;
+}
+.gx-map .ring-t {
+    fill: var(--ink2);
+    font-size: 12px;
+    text-anchor: middle;
+}
+/* The circles of distance show only while the map moves. */
+.gx-map .rings {
+    opacity: 0;
+    transition: opacity 0.8s ease-out;
+}
+.gx-map.rings .rings {
+    opacity: 1;
+    transition-duration: 0.15s;
+}
+.gx-map .line {
+    fill: none;
+    stroke: var(--ink2);
+    stroke-width: 1.2;
+    stroke-linecap: round;
+}
+.gx-map .dot {
+    stroke: rgb(255 255 255 / 0.5);
+}
+.gx-map .home-ring {
+    fill: none;
+    stroke: var(--home);
+    stroke-width: 2;
+}
+.gx-map .sel-ring {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 1.8;
+}
+.gx-lab {
+    position: absolute;
+    left: 0;
+    top: 0;
+    padding: 0 2px;
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+    text-shadow:
+        0 0 3px var(--sky),
+        0 0 2px var(--sky),
+        0 0 1px var(--sky);
+    cursor: pointer;
+}
+.gx-lab b {
+    display: block;
+    font-weight: 400;
+}
+.gx-lab small {
+    display: block;
+    font-size: 12px;
+    color: var(--ink2);
+}
+.gx-lab.on b {
+    font-weight: 600;
+}
+.gx-lab.home b {
+    font-weight: 600;
+    color: var(--home);
+}
+.gx-lab.off {
+    visibility: hidden;
+    pointer-events: none;
+}
+.gx-lab .ics {
+    display: flex;
+    gap: 3px;
+    margin-top: 1px;
+}
+.gx-lab .ics img {
+    display: block;
+    width: 15px;
+    height: 15px;
+}
+.gx-lab.left {
+    text-align: right;
+}
+.gx-lab.left .ics {
+    justify-content: flex-end;
+}
+.gx-lab.bare .ics,
+.gx-labels.bare .ics {
+    display: none;
+}
+.gx-lab.orb {
+    font-size: 13px;
+}
+.gx-lab.orb .ics {
+    flex-wrap: wrap;
+    max-width: 100px;
+    gap: 2px 4px;
+    margin-top: 2px;
+}
+.gx-lab.orb .ics img {
+    width: 16px;
+    height: 16px;
+}
+.gx-lab.mid {
+    text-align: center;
+}
+.gx-lab.mid .ics {
+    justify-content: center;
+    margin-inline: auto;
+}
+.gx-scale {
+    position: absolute;
+    left: var(--pad);
+    bottom: 16px;
+    display: flex;
+    align-items: flex-end;
+    gap: 7px;
+    font-size: 11px;
+    line-height: 1;
+    color: var(--ink2);
+    pointer-events: none;
+}
+.gx-scale[hidden] {
+    display: none;
+}
+.gx-scale i {
+    height: 5px;
+    border: 1px solid var(--ink3);
+    border-top: 0;
+}
+.gx-back {
+    position: absolute;
+    left: 14px;
+    top: 10px;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 6px 10px;
+}
+.gx-back i {
+    width: 8px;
+    height: 8px;
+    border: solid var(--ink2);
+    border-width: 0 0 1.6px 1.6px;
+    transform: rotate(45deg);
+}
+.gx-back b {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--big);
+}
+.gx-back span {
+    font-size: 12px;
+    color: var(--ink2);
+}
+.gx-back:hover {
+    background: var(--hover);
+}
+.gx-failed {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 10px;
+    background: rgb(18 18 18 / 0.6);
+}
+.gx-failed button {
+    color: var(--hot);
+}
+.gx-foot {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 28px;
+    padding: 0 var(--pad);
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    white-space: nowrap;
+}
+.gx-foot > div {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 44px;
+}
+.gx-foot > div > span:first-child {
+    font-size: 12px;
+    color: var(--ink2);
+}
+.gx-views button {
+    height: 44px;
+    color: var(--ink3);
+}
+.gx-views button:hover {
+    color: var(--ink);
+}
+.gx-views .on {
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: inset 0 3px var(--ink);
+}
+.gx-types > span {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.gx-types i {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+}
+.gx-check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
+.gx-check input {
+    margin: 0;
+    accent-color: var(--ink);
+}
+
+/* The chosen system */
+.gx-name {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 2px 14px;
+    padding: 16px var(--pad) 12px;
+}
+.gx-name h1 {
+    font-size: 21px;
+    line-height: 27px;
+    font-weight: 600;
+    color: var(--big);
+    overflow-wrap: anywhere;
+}
+.gx-name button {
+    color: var(--hot);
+    font-size: 13px;
+}
+.gx-name p {
+    grid-column: 1 / -1;
+    font-size: 13px;
+    color: var(--ink2);
+}
+.gx-facts {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 var(--pad);
+    padding: 10px 0 9px;
+    border: solid var(--hair);
+    border-width: 1px 0;
+}
+.gx-facts dt {
+    font-size: 12px;
+    color: var(--ink2);
+}
+.gx-facts dd {
+    margin: 0;
+    font-size: 19px;
+    line-height: 25px;
+    color: var(--big);
+}
+.gx-prebox {
+    padding: 4px 16px 6px var(--pad);
+}
+.gx-pre {
+    display: block;
+    overflow: visible;
+}
+.gx-has {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 10px 8px;
+    padding: 0 var(--pad) 6px;
+}
+.gx-has li {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+.gx-has img {
+    width: 24px;
+    height: 24px;
+    flex: none;
+}
+.gx-has span {
+    min-width: 0;
+    font-size: 11px;
+    line-height: 14px;
+    color: var(--ink2);
+}
+.gx-has b {
+    display: block;
+    font-size: 15px;
+    line-height: 18px;
+    color: var(--ink);
+}
+.gx-planets {
+    padding: 0 12px 24px;
+}
+.gx-planet {
+    padding: 8px 12px 10px;
+    border-top: 1px solid var(--hair);
+}
+.gx-planet.on {
+    background: var(--tint);
+    box-shadow: inset 2px 0 var(--home);
+}
+.gx-planet > button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    text-align: left;
+}
+.gx-planet b {
+    font-weight: 600;
+}
+.gx-planet small {
+    display: block;
+    font-size: 12px;
+    color: var(--ink2);
+}
+.gx-planet ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px 14px;
+    padding: 5px 0 0 45px;
+}
+.gx-planet ul li {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 13px;
+}
+.gx-planet ul img {
+    width: 17px;
+    height: 17px;
+}
+
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -1421,6 +1871,12 @@ svg {
 @media (width < 1180px) {
     .fx-shell {
         grid-template-columns: 260px minmax(0, 1fr) 290px;
+    }
+    .fx-shell.galaxy {
+        grid-template-columns: 236px minmax(0, 1fr) 330px;
+    }
+    .gx-types {
+        display: none !important;
     }
     .fx-left .fx-head {
         column-gap: 8px;

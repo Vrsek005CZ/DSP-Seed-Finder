@@ -1,0 +1,584 @@
+// The galaxy of one seed: its map in the middle, the chosen system on the right.
+import {
+    Component,
+    For,
+    Show,
+    batch,
+    createEffect,
+    createMemo,
+    createSignal,
+    on,
+    onCleanup,
+    onMount,
+    untrack,
+} from "solid-js"
+import { Range, StarMap, createStarMap } from "./dspbp/starmap"
+import {
+    Amount,
+    MapPlanet,
+    MapStar,
+    busy,
+    choose,
+    chosenStar,
+    failed,
+    galaxy,
+    generateGalaxy,
+    inside,
+    planet,
+    randomSeed,
+    readSeed,
+    seed,
+    setInside,
+    setPlanet,
+    setSeed,
+    star,
+} from "./galaxy"
+import { STARS, resourceInfo } from "./game"
+import { language, t } from "./lang"
+import { page } from "./library"
+import { formatAmount, setState, state } from "./model"
+import { Head, useWidth } from "./controls"
+import { seedSky } from "./Sky"
+import { Sprite } from "./SystemDrawing"
+import { PLANET_PAD, planetImage, starImage, starPad } from "./sprites"
+
+const RANGES: Range[] = ["system", "6", "12", "all"]
+/** Infinite resources: a vein never runs out. */
+const INFINITE = 100
+/** While a seed is being typed, nothing is generated. */
+const TYPING = 450
+
+const round = (n: number, digits: number) => +n.toFixed(digits)
+const aboutStar = (s: MapStar) =>
+    t().galaxy.about(s.kind, s.index ? round(s.distance, 1) : null)
+
+function amountText([key, n]: Amount) {
+    const { unit } = resourceInfo(key)
+    if (unit === null) return t().galaxy.ocean
+    return unit === "ore" && galaxy()?.resources === INFINITE
+        ? t().galaxy.veins(n)
+        : formatAmount(n, unit)
+}
+const amountTip = (a: Amount) => `${t().resources[a[0]]}: ${amountText(a)}`
+
+// ---------- the map ----------
+
+const wish = () => ({
+    seed: seed(),
+    starCount: state.starCount,
+    resources: state.resources,
+})
+
+/** The map from the last time it was made; the panel uses it too. */
+const [map, setMap] = createSignal<StarMap | null>(null)
+
+const SeedInput: Component = () => {
+    const [bad, setBad] = createSignal(false)
+    let input!: HTMLInputElement
+    let timer = 0
+    const read = () => {
+        clearTimeout(timer)
+        const found = readSeed(input.value)
+        setBad(!found && !!input.value.trim())
+        if (!found) return false
+        batch(() => {
+            setSeed(found.seed)
+            if (found.starCount) setState("starCount", found.starCount)
+            if (found.resources) setState("resources", found.resources)
+        })
+        return true
+    }
+    /** Shows the seed that is on the map. */
+    const settle = () => {
+        read()
+        setBad(false)
+        input.value = String(seed())
+    }
+    createEffect(() => {
+        const now = String(seed())
+        if (document.activeElement !== input) input.value = now
+    })
+    onCleanup(() => clearTimeout(timer))
+    return (
+        <label class="gx-seed" classList={{ bad: bad() }}>
+            <span>{t().galaxy.seed}</span>
+            <input
+                ref={input}
+                class="num"
+                inputmode="numeric"
+                autocomplete="off"
+                spellcheck={false}
+                title={t().galaxy.seedHint}
+                aria-invalid={bad()}
+                onFocus={(e) => e.currentTarget.select()}
+                onInput={() => {
+                    clearTimeout(timer)
+                    timer = window.setTimeout(read, TYPING)
+                }}
+                onKeyDown={(e) => {
+                    if (e.isComposing) return
+                    if (e.key === "Enter" && read()) {
+                        settle()
+                        input.select()
+                    }
+                }}
+                onBlur={settle}
+            />
+        </label>
+    )
+}
+
+const MapBox: Component = () => {
+    let box!: HTMLDivElement
+    const [range, setRange] = createSignal<Range>("12")
+    const [lines, setLines] = createSignal(true)
+    const [rare, setRare] = createSignal(true)
+    onMount(() => {
+        const made = createStarMap(box, {
+            texts: {
+                lightYears: (n) => t().galaxy.lightYears(n),
+                about: aboutStar,
+                planet: (p) => t().galaxy.planet(p.numeral, p.kind),
+                icon: (key) => resourceInfo(key).icon,
+            },
+            onStar: choose,
+            onPlanet: setPlanet,
+            onInside: setInside,
+            onRange: setRange,
+        })
+        setMap(made)
+        onCleanup(() => {
+            setMap(null)
+            made.dispose()
+        })
+        createEffect(
+            on(galaxy, (g, old) => {
+                if (!g) return
+                seedSky(g.seed)
+                const same =
+                    old?.seed === g.seed && old.starCount === g.starCount
+                made.setGalaxy(g, same)
+            }),
+        )
+        createEffect(on(star, (i) => made.choose(i), { defer: true }))
+        createEffect(on(planet, (i) => made.choosePlanet(i), { defer: true }))
+        createEffect(on(language, () => made.rewrite(), { defer: true }))
+        createEffect(() => made.setLines(lines()))
+        createEffect(() => made.setRare(rare()))
+    })
+    const Toggle: Component<{
+        text: string
+        on: boolean
+        set: (on: boolean) => void
+    }> = (props) => (
+        <label class="gx-check">
+            <input
+                type="checkbox"
+                checked={props.on}
+                onChange={(e) => props.set(e.currentTarget.checked)}
+            />
+            {props.text}
+        </label>
+    )
+    return (
+        <>
+            <div class="gx-stage">
+                <div
+                    class="gx-map"
+                    ref={box}
+                    tabindex="0"
+                    role="application"
+                    aria-label={t().galaxy.map}
+                />
+                <Show when={inside() && chosenStar()}>
+                    {(s) => (
+                        <button
+                            type="button"
+                            class="gx-back gx-over"
+                            onClick={() => map()?.leave()}
+                        >
+                            <i /> <b>{s().name}</b>
+                            <span>{t().galaxy.leave}</span>
+                        </button>
+                    )}
+                </Show>
+                <Show when={failed()}>
+                    <div class="gx-failed">
+                        <p>{t().galaxy.failed}</p>
+                        <button
+                            type="button"
+                            onClick={() => generateGalaxy(wish())}
+                        >
+                            {t().galaxy.retry}
+                        </button>
+                    </div>
+                </Show>
+            </div>
+            <div class="gx-foot">
+                <div class="gx-views">
+                    <span>{t().galaxy.view}</span>
+                    <For each={RANGES}>
+                        {(r) => (
+                            <button
+                                type="button"
+                                classList={{ on: range() === r }}
+                                aria-pressed={range() === r}
+                                onClick={() => map()?.show(r)}
+                            >
+                                {t().galaxy.views[r]}
+                            </button>
+                        )}
+                    </For>
+                </div>
+                <div class="gx-types">
+                    <span>{t().galaxy.types}</span>
+                    <For each={STARS.filter((s) => s.group === "main")}>
+                        {(s) => (
+                            <span title={t().stars[s.kind].name}>
+                                <i style={{ background: s.color }} />
+                                {t().stars[s.kind].short}
+                            </span>
+                        )}
+                    </For>
+                </div>
+                <div class="gx-checks">
+                    <Toggle text={t().galaxy.rare} on={rare()} set={setRare} />
+                    <Toggle
+                        text={t().galaxy.lines}
+                        on={lines()}
+                        set={setLines}
+                    />
+                </div>
+            </div>
+        </>
+    )
+}
+
+const Whole: Component = () => {
+    createEffect(() => {
+        const w = wish()
+        // Also when a galaxy arrives that is no longer wanted.
+        galaxy()
+        if (page() === "galaxy") untrack(() => generateGalaxy(w))
+    })
+    return (
+        <div class="gx" hidden={page() !== "galaxy"}>
+            <div class="gx-top">
+                <SeedInput />
+                <button type="button" onClick={randomSeed}>
+                    {t().galaxy.random}
+                </button>
+                <span class="gx-busy" classList={{ on: busy() }}>
+                    {t().galaxy.generating}
+                </span>
+            </div>
+            <MapBox />
+        </div>
+    )
+}
+
+export const GalaxyPage: Component = () => {
+    // Made on the first visit, then only hidden, so that it stays as it was.
+    const visited = createMemo<boolean>((was) => was || page() === "galaxy")
+    return (
+        <Show when={visited()}>
+            <Whole />
+        </Show>
+    )
+}
+
+// ---------- the chosen system ----------
+
+/** A real system drawn like a card: planets in a row, their resources under
+ *  them, moons in a column under their giant. */
+const SystemPreview: Component<{ star: MapStar; width: number }> = (props) => {
+    const STAR = 21
+    const [PLANET, GIANT, MOON] = [11, 17, 8]
+    const [ICON, ROW] = [16, 18]
+    const Y = 66
+    const radius = (p: MapPlanet) => (p.giant ? GIANT : PLANET)
+    const layout = createMemo(() => {
+        const near = (a: MapPlanet, b: MapPlanet) => a.orbit - b.orbit
+        const { planets } = props.star
+        const roots = planets.filter((p) => p.around === null).sort(near)
+        const first = STAR * 2 + 46
+        const step = Math.min(
+            84,
+            (props.width - first - 30) / Math.max(1, roots.length - 1),
+        )
+        const across = Math.max(2, Math.min(4, Math.floor((step + 1) / ROW)))
+        let height = 0
+        const list = roots.map((p, i) => {
+            const iconsAt = (y: number, of: MapPlanet) => {
+                const end = y + Math.ceil(of.has.length / across) * ROW
+                height = Math.max(height, end)
+                return end
+            }
+            let y = iconsAt(radius(p) + 7, p)
+            const moons = planets
+                .filter((m) => m.around === p.index)
+                .sort(near)
+                .map((m) => {
+                    const at = y + MOON + 7
+                    const line = [y + 1, at - MOON - 1] as const
+                    y = iconsAt(at + MOON + 6, m)
+                    return { p: m, y: at, line }
+                })
+            return { p, x: first + i * step, moons }
+        })
+        return { list, across, height: Y + height + 6 }
+    })
+    const arc = (x: number) => {
+        const R = x - STAR - 6
+        const a = Math.asin(Math.min(1, 50 / R))
+        const [ex, ey] = [STAR + 6 + R * Math.cos(a), Y - R * Math.sin(a)]
+        return `M${ex} ${ey}A${R} ${R} 0 0 1 ${x} ${Y}`
+    }
+    const Icons: Component<{ of: MapPlanet; y: number }> = (p) => (
+        <For each={p.of.has}>
+            {(a, i) => {
+                const place = () => {
+                    const n = layout().across
+                    const row = Math.floor(i() / n)
+                    const inRow = Math.min(n, p.of.has.length - row * n)
+                    return {
+                        x: ((i() % n) - inRow / 2) * ROW + 1,
+                        y: p.y + row * ROW,
+                    }
+                }
+                return (
+                    <image
+                        href={resourceInfo(a[0]).icon}
+                        width={ICON}
+                        height={ICON}
+                        x={place().x}
+                        y={place().y}
+                        data-tip={amountTip(a)}
+                    />
+                )
+            }}
+        </For>
+    )
+    const Body: Component<{ of: MapPlanet; r: number }> = (p) => (
+        <g
+            class="dr-planet"
+            classList={{ on: planet() === p.of.index }}
+            role="button"
+            tabindex="0"
+            aria-label={t().galaxy.planet(p.of.numeral, p.of.kind)}
+            data-tip={t().galaxy.planet(p.of.numeral, p.of.kind)}
+            onClick={() => setPlanet(p.of.index)}
+            onKeyDown={(e) => {
+                if (e.key !== "Enter" && e.key !== " ") return
+                e.preventDefault()
+                setPlanet(p.of.index)
+            }}
+        >
+            <circle r={p.r + 5} class="dr-hit" />
+            <circle r={p.r + 4} class="dr-ring" />
+            <Sprite href={planetImage(p.of.theme)} r={p.r} pad={PLANET_PAD} />
+        </g>
+    )
+    return (
+        <svg
+            class="dr large gx-pre"
+            width={props.width}
+            height={layout().height}
+            viewBox={`0 0 ${props.width} ${layout().height}`}
+            onDblClick={() => map()?.enter()}
+        >
+            <path
+                class="dr-axis"
+                d={`M${STAR + 6} ${Y}H${layout().list.at(-1)?.x ?? 0}`}
+            />
+            <For each={layout().list}>
+                {(o) => <path class="dr-orbit" d={arc(o.x)} />}
+            </For>
+            <g class="dr-star" transform={`translate(${STAR + 6} ${Y})`}>
+                <Sprite
+                    href={starImage(props.star.kind, false)}
+                    r={STAR}
+                    pad={starPad(props.star.kind)}
+                />
+            </g>
+            <For each={layout().list}>
+                {(o) => (
+                    <g transform={`translate(${o.x} ${Y})`}>
+                        <text class="dr-note" y={-radius(o.p) - 9}>
+                            {o.p.numeral}
+                        </text>
+                        <Body of={o.p} r={radius(o.p)} />
+                        <Icons of={o.p} y={radius(o.p) + 7} />
+                        <For each={o.moons}>
+                            {(m) => (
+                                <>
+                                    <path
+                                        class="dr-axis"
+                                        d={`M0 ${m.line[0]}V${m.line[1]}`}
+                                    />
+                                    <g transform={`translate(0 ${m.y})`}>
+                                        <Body of={m.p} r={MOON} />
+                                        <text
+                                            class="dr-note side"
+                                            x={MOON + 7}
+                                            y="4"
+                                        >
+                                            {m.p.numeral}
+                                        </text>
+                                        <Icons of={m.p} y={MOON + 6} />
+                                    </g>
+                                </>
+                            )}
+                        </For>
+                    </g>
+                )}
+            </For>
+        </svg>
+    )
+}
+
+const PlanetRow: Component<{ star: MapStar; of: MapPlanet }> = (props) => {
+    let row!: HTMLLIElement
+    const chosen = () => planet() === props.of.index
+    createEffect(
+        on(
+            chosen,
+            (yes) => {
+                if (!yes) return
+                // Not at once: the preview must stay in place for the second
+                // half of a double click.
+                const timer = setTimeout(
+                    () =>
+                        row.scrollIntoView({
+                            block: "nearest",
+                            behavior: "smooth",
+                        }),
+                    350,
+                )
+                onCleanup(() => clearTimeout(timer))
+            },
+            { defer: true },
+        ),
+    )
+    const notes = () => {
+        const host = props.star.planets[props.of.around ?? -1]
+        return [
+            host && t().galaxy.moonOf(host.numeral),
+            props.of.locked && t().card.locked,
+            !props.star.index &&
+                props.of.kind === "Mariterra" &&
+                t().galaxy.startsHere,
+        ].filter(Boolean)
+    }
+    return (
+        <li class="gx-planet" classList={{ on: chosen() }} ref={row}>
+            <button
+                type="button"
+                aria-pressed={chosen()}
+                onClick={() => setPlanet(chosen() ? null : props.of.index)}
+            >
+                <svg width="36" height="36" viewBox="-18 -18 36 36">
+                    <Sprite
+                        href={planetImage(props.of.theme)}
+                        r={props.of.giant ? 15 : 12}
+                        pad={PLANET_PAD}
+                    />
+                </svg>
+                <span>
+                    <b>{t().galaxy.planet(props.of.numeral, props.of.kind)}</b>
+                    <Show when={notes().length}>
+                        <small>{notes().join(", ")}</small>
+                    </Show>
+                </span>
+            </button>
+            <ul>
+                <For each={props.of.has}>
+                    {(a) => (
+                        <li data-tip={amountTip(a)}>
+                            <img
+                                src={resourceInfo(a[0]).icon}
+                                alt={t().resources[a[0]]}
+                            />
+                            <span class="num">{amountText(a)}</span>
+                        </li>
+                    )}
+                </For>
+            </ul>
+        </li>
+    )
+}
+
+export const StarPanel: Component = () => {
+    let body!: HTMLDivElement
+    const width = useWidth(() => body)
+    return (
+        <div ref={body}>
+            <Show when={chosenStar()} keyed>
+                {(s) => (
+                    <>
+                        <div class="gx-name">
+                            <h1>{s.name}</h1>
+                            <Show when={!inside()}>
+                                <button
+                                    type="button"
+                                    onClick={() => map()?.enter()}
+                                >
+                                    {t().galaxy.enter}
+                                </button>
+                            </Show>
+                            <p>{aboutStar(s)}</p>
+                        </div>
+                        <dl class="gx-facts">
+                            <div>
+                                <dt>{t().galaxy.luminosity}</dt>
+                                <dd class="num">{round(s.luminosity, 3)}</dd>
+                            </div>
+                            <div>
+                                <dt>{t().galaxy.distance}</dt>
+                                <dd class="num">
+                                    {t().galaxy.lightYears(
+                                        round(s.distance, 1),
+                                    )}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt>{t().galaxy.dyson}</dt>
+                                <dd class="num">
+                                    {t().galaxy.au(round(s.dyson, 2))}
+                                </dd>
+                            </div>
+                        </dl>
+                        <div class="gx-prebox">
+                            <Show when={width() > 60}>
+                                <SystemPreview star={s} width={width() - 40} />
+                            </Show>
+                        </div>
+                        <Head title={t().galaxy.resources} />
+                        <ul class="gx-has">
+                            <For each={s.has}>
+                                {(a) => (
+                                    <li>
+                                        <img
+                                            src={resourceInfo(a[0]).icon}
+                                            alt=""
+                                        />
+                                        <span>
+                                            <b class="num">{amountText(a)}</b>
+                                            {t().resources[a[0]]}
+                                        </span>
+                                    </li>
+                                )}
+                            </For>
+                        </ul>
+                        <Head title={t().galaxy.planets} />
+                        <ul class="gx-planets">
+                            <For each={s.planets}>
+                                {(p) => <PlanetRow star={s} of={p} />}
+                            </For>
+                        </ul>
+                    </>
+                )}
+            </Show>
+        </div>
+    )
+}

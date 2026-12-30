@@ -402,7 +402,6 @@ export const en = {
     top: {
         systems: "Systems",
         galaxy: "Galaxy",
-        galaxyLater: "The galaxy view comes in a later step.",
         saved: "Saved",
         stars: "Stars",
         resources: "Resources",
@@ -565,6 +564,40 @@ export const en = {
         rotation: "Rotation",
         locked: "Tidally locked",
         lockedNote: "One side always faces the star",
+    },
+
+    galaxy: {
+        seed: "Seed",
+        seedHint: "A number of up to 8 digits, as the game shows it",
+        random: "Random",
+        generating: "Generating…",
+        failed: "The galaxy could not be generated.",
+        retry: "Try again",
+        map: "Map of the galaxy. Arrows choose a star, Enter opens its system.",
+        view: "View",
+        views: { system: "System", "6": "6 ly", "12": "12 ly", all: "All" },
+        types: "Star type",
+        lines: "Lines",
+        rare: "Rare resources",
+        lightYears: (n: number) => `${n} ly`,
+        /** Star and distance in light years; null = the starting system. */
+        about: (star: StarKind, distance: number | null) =>
+            `${stars[star].name}, ${distance === null ? "the starting system" : `${distance} ly from the start`}`,
+        luminosity: "Luminosity",
+        distance: "From the start",
+        dyson: "Dyson sphere up to",
+        au: (n: number) => `${n} AU`,
+        enter: "Open the system",
+        leave: "Back to the galaxy",
+        resources: "In the whole system",
+        planets: "Planets",
+        /** `numeral` is the one from the name in the game. */
+        planet: (numeral: string, kind: KindId) => `${numeral} ${kinds[kind]}`,
+        moonOf: (numeral: string) => `moon of ${numeral}`,
+        startsHere: "you start here",
+        ocean: "ocean",
+        /** With infinite resources only the number of veins matters. */
+        veins: (n: number) => plural(n, "vein"),
     },
 
     saved: {

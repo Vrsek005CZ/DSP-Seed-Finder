@@ -29,7 +29,7 @@ const LARGE_HEIGHT = 264
 let pen: CanvasRenderingContext2D | undefined
 let family = ""
 /** Width of a text in the font of the page; languages differ a lot. */
-function textWidth(text: string, size = 14): number {
+export function textWidth(text: string, size = 14): number {
     pen ??= document.createElement("canvas").getContext("2d")!
     family ||= getComputedStyle(document.body).fontFamily
     pen.font = `${size}px ${family}`
@@ -50,7 +50,9 @@ interface Orbit {
     x: number
 }
 
-const Sprite: Component<{ href: string; r: number; pad: number }> = (p) => (
+export const Sprite: Component<{ href: string; r: number; pad: number }> = (
+    p,
+) => (
     <image
         href={p.href}
         x={-p.r * p.pad}

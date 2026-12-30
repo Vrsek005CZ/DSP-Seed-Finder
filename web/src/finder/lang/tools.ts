@@ -7,7 +7,7 @@ export function writeAmount(
     unit: ResourceInfo["unit"],
     { steps, perSecond }: Amounts,
 ): string {
-    if (unit === "/s") return `${+n.toFixed(2)}${perSecond}`
+    if (unit === "/s") return `${+n.toFixed(n < 1 ? 3 : 2)}${perSecond}`
     const step = steps.find(([from]) => n >= from)
     return step ? `${+(n / step[0]).toFixed(step[2])}${step[1]}` : String(n)
 }

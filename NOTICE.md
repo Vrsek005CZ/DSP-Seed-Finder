@@ -5,7 +5,7 @@ This project is a fork of [DoubleUTH/DSP-Seed-Finder](https://github.com/DoubleU
 | Part | Origin | Licence |
 | --- | --- | --- |
 | Everything outside `web/src/finder/` | DoubleUTH/DSP-Seed-Finder; changed files are marked in the git history | Apache-2.0, see [LICENSE.txt](LICENSE.txt) |
-| `web/src/finder/dspbp/` | dsp-handcraft, `web/src/seed-nebula.js` and `web/src/seed-real.js`, commit eeac3a3 | GPL-3.0-only |
+| `web/src/finder/dspbp/` | dsp-handcraft, `web/src/seed-nebula.js`, `web/src/seed-real.js` and, for `starmap.ts`, the map in `web/src/seed-app.js`, commit eeac3a3 | GPL-3.0-only |
 | Colours and type in `web/src/finder/finder.css` | dsp-handcraft, `web/next/ui/tokens.css` | GPL-3.0-only |
 | `web/src/finder/icons/` | dsp-handcraft, `icons/`, which took them from [122474363/DSQ](https://github.com/122474363/DSQ) (GPL-3.0) | Artwork of the game Dyson Sphere Program; it belongs to its authors |
 | The rest of `web/src/finder/` | written for this fork | GPL-3.0-only |

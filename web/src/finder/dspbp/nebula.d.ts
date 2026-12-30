@@ -5,7 +5,14 @@ export interface Nebula {
     onSlow?: () => void
     onLost?: () => void
     setSeed(seed: number): void
-    setView(cx: number, cy: number, k: number, kRef: number, sys: boolean): void
+    setView(
+        cx: number,
+        cy: number,
+        k: number,
+        kRef: number,
+        sys: boolean,
+        now?: number,
+    ): void
     resize(w: number, h: number): void
     setOn(on: boolean): void
 }

@@ -12,8 +12,20 @@ export function planetLook(p: {
 export interface Real {
     ok: boolean
     on: boolean
+    onLost?: () => void
+    setOn(on: boolean): void
     resize(w: number, h: number): void
     begin(): boolean
+    star(
+        x: number,
+        y: number,
+        r: number,
+        kind: string,
+        color: string,
+        alpha?: number,
+        lum?: number,
+        tw?: number,
+    ): void
     sun(x: number, y: number, r: number, kind: string, color: string): void
     planet(
         x: number,
@@ -26,4 +38,4 @@ export interface Real {
         lay?: boolean,
     ): void
 }
-export function createReal(box: HTMLElement, after: HTMLElement): Real
+export function createReal(box: HTMLElement, after: Element): Real

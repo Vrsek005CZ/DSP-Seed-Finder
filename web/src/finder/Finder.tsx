@@ -1,16 +1,7 @@
 // The page: cards on the left, the open card in the middle, its planet on the
 // right, the dspbp night sky behind everything.
-import {
-    Component,
-    For,
-    Show,
-    createEffect,
-    createMemo,
-    onCleanup,
-    onMount,
-} from "solid-js"
+import { Component, For, Show, createEffect, createMemo } from "solid-js"
 import "./finder.css"
-import { createNebula } from "./dspbp/nebula.js"
 import {
     PLANET_GROUPS,
     ResourceKey,
@@ -86,7 +77,9 @@ import {
     Stepper,
     useWidth,
 } from "./controls"
+import { GalaxyPage, StarPanel } from "./GalaxyPage"
 import { MessageBar, SaveBox, SavedHelp, SavedPage } from "./Saved"
+import { Sky } from "./Sky"
 import { PlanetPicture, StarPicture, SystemDrawing } from "./SystemDrawing"
 import { TipLayer } from "./Tip"
 import {
@@ -163,36 +156,6 @@ function createWhy(card: () => Card, spec: () => Spec) {
         slot: (id: number, before: Partial<Slot>, after: Partial<Slot>) =>
             change(slots(id, before), slots(id, after)),
     }
-}
-
-// ---------- background ----------
-
-const Sky: Component = () => {
-    let box!: HTMLDivElement
-    let gone = false
-    let stop = () => {}
-    onCleanup(() => {
-        gone = true
-        stop()
-    })
-    onMount(async () => {
-        const sky = await createNebula(box)
-        if (!sky.ok || gone) return
-        const fit = () => {
-            sky.resize(innerWidth, innerHeight)
-            sky.setView(0, 0, 26, 26, false)
-        }
-        // It is drawn in small steps, so a slow start is no reason to give up.
-        sky.mayAbort = false
-        sky.setSeed(57106829)
-        fit()
-        addEventListener("resize", fit)
-        stop = () => {
-            removeEventListener("resize", fit)
-            sky.setOn(false)
-        }
-    })
-    return <div class="fx-sky" ref={box} aria-hidden="true" />
 }
 
 // ---------- left: the cards ----------
@@ -1074,9 +1037,14 @@ export const Finder: Component = () => {
                     >
                         {t().top.systems}
                     </button>
-                    <span tabindex="0" data-why={t().top.galaxyLater}>
+                    <button
+                        type="button"
+                        classList={{ on: page() === "galaxy" }}
+                        aria-current={page() === "galaxy" ? "page" : undefined}
+                        onClick={() => setPage("galaxy")}
+                    >
                         {t().top.galaxy}
-                    </span>
+                    </button>
                     <button
                         type="button"
                         classList={{ on: page() === "saved" }}
@@ -1139,9 +1107,10 @@ export const Finder: Component = () => {
                     </label>
                 </Show>
             </header>
-            <main class="fx-shell">
+            <main class="fx-shell" classList={{ galaxy: page() === "galaxy" }}>
                 <Left />
                 <section class="fx-mid">
+                    <GalaxyPage />
                     <Show when={page() === "saved"}>
                         <SavedPage />
                     </Show>
@@ -1178,6 +1147,9 @@ export const Finder: Component = () => {
                     <div class="fx-scroll">
                         <Show when={page() === "saved"}>
                             <SavedHelp />
+                        </Show>
+                        <Show when={page() === "galaxy"}>
+                            <StarPanel />
                         </Show>
                         <Show when={page() === "cards" && currentCard()}>
                             <Show
