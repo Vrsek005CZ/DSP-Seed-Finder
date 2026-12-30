@@ -412,12 +412,21 @@ export const DistanceRuler: Component<{
 export const Menu: Component<{
     button: JSX.Element
     class?: string
+    /** Something to fill in, not a list to choose from. */
+    dialog?: boolean
     children: (close: () => void) => JSX.Element
 }> = (props) => {
     const [open, setOpen] = createSignal(false)
     let host!: HTMLDivElement
+    let list!: HTMLDivElement
+    const kind = () => (props.dialog ? "dialog" : "menu")
+    const close = () => {
+        setOpen(false)
+        if (props.dialog) host.querySelector("button")?.focus()
+    }
     createEffect(() => {
         if (!open()) return
+        list.scrollIntoView({ block: "nearest" })
         const away = (e: Event) =>
             !host.contains(e.target as Node) && setOpen(false)
         const esc = (e: KeyboardEvent) => {
@@ -436,15 +445,15 @@ export const Menu: Component<{
         <div class={`mn ${props.class ?? ""}`} ref={host}>
             <button
                 type="button"
-                aria-haspopup="menu"
+                aria-haspopup={kind()}
                 aria-expanded={open()}
                 onClick={() => setOpen(!open())}
             >
                 {props.button}
             </button>
             <Show when={open()}>
-                <div class="mn-list" role="menu">
-                    {props.children(() => setOpen(false))}
+                <div class="mn-list" role={kind()} ref={list}>
+                    {props.children(close)}
                 </div>
             </Show>
         </div>

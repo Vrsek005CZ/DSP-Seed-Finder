@@ -30,6 +30,8 @@ import {
     Card,
     MAX_PLANETS,
     MoreConditions,
+    RESOURCE_RATES,
+    STAR_COUNTS,
     Slot,
     Spec,
     Wanted,
@@ -38,7 +40,6 @@ import {
     addSlot,
     addVariant,
     cardTitle,
-    clearCards,
     copyCard,
     currentCard,
     currentSlot,
@@ -55,7 +56,6 @@ import {
     newSlot,
     openCard,
     orbitNewGiant,
-    planetTotal,
     removeCard,
     removeSlot,
     removeVariant,
@@ -66,10 +66,11 @@ import {
     setKinds,
     setOrbit,
     setState,
-    slotName,
     state,
     toggle,
     wantedKeys,
+    whyNoCard,
+    whyNoStart,
     withOrbit,
     withSlot,
 } from "./model"
@@ -82,8 +83,21 @@ import {
     Stepper,
     useWidth,
 } from "./controls"
+import { MessageBar, SaveBox, SavedHelp, SavedPage } from "./Saved"
 import { PlanetPicture, StarPicture, SystemDrawing } from "./SystemDrawing"
 import { TipLayer } from "./Tip"
+import {
+    addSystem,
+    library,
+    nameForGalaxy,
+    nameForSystem,
+    page,
+    removeAllCards,
+    saveGalaxy,
+    saveSystem,
+    setPage,
+    whyNotAdd,
+} from "./library"
 import { listAnd, lower, plural } from "./words"
 
 // ---------- what can be chosen ----------
@@ -148,9 +162,6 @@ function createWhy(card: () => Card, spec: () => Spec) {
             change(slots(id, before), slots(id, after)),
     }
 }
-/** Why there cannot be one more card with these stars. */
-const whyNoCard = (need: ReturnType<typeof needOf>) =>
-    whyNotCard(state.cards.map(needOf), need, state.starCount)
 
 // ---------- background ----------
 
@@ -200,13 +211,10 @@ const AddSystem: Component = () => (
             <>
                 <Btn
                     role="menuitem"
-                    why={
-                        state.cards.some((c) => c.start)
-                            ? "A galaxy has only one starting system, and it already has a card."
-                            : null
-                    }
+                    why={whyNoStart()}
                     onClick={() => {
                         addCard({}, true)
+                        setPage("cards")
                         close()
                     }}
                 >
@@ -219,6 +227,7 @@ const AddSystem: Component = () => (
                             why={whyNoCard(needOfStars(t.stars))}
                             onClick={() => {
                                 addCard({ stars: [...t.stars] })
+                                setPage("cards")
                                 close()
                             }}
                         >
@@ -229,6 +238,41 @@ const AddSystem: Component = () => (
                         </Btn>
                     )}
                 </For>
+                <Show when={library().systems.length}>
+                    <h3>Saved</h3>
+                    <div class="mn-saved">
+                        <For each={library().systems}>
+                            {(s) => (
+                                <Btn
+                                    role="menuitem"
+                                    name={s.name}
+                                    why={whyNotAdd(s)}
+                                    onClick={() => {
+                                        addSystem(s)
+                                        setPage("cards")
+                                        close()
+                                    }}
+                                >
+                                    <svg
+                                        width="26"
+                                        height="26"
+                                        viewBox="-13 -13 26 26"
+                                    >
+                                        <StarPicture
+                                            stars={
+                                                s.card.start
+                                                    ? ["G"]
+                                                    : s.card.variants[0]!.stars
+                                            }
+                                            r={7}
+                                        />
+                                    </svg>
+                                    <span>{s.name}</span>
+                                </Btn>
+                            )}
+                        </For>
+                    </div>
+                </Show>
             </>
         )}
     </Menu>
@@ -249,13 +293,21 @@ const CardItem: Component<{ card: Card }> = (props) => {
     return (
         <li
             class="cd"
-            classList={{ on: state.card === props.card.id, bad: bad() }}
+            classList={{
+                on: page() === "cards" && state.card === props.card.id,
+                bad: bad(),
+            }}
         >
             <button
                 type="button"
                 class="cd-open"
-                aria-current={state.card === props.card.id}
-                onClick={() => openCard(props.card.id)}
+                aria-current={
+                    page() === "cards" && state.card === props.card.id
+                }
+                onClick={() => {
+                    openCard(props.card.id)
+                    setPage("cards")
+                }}
             >
                 <span class="cd-t">
                     <b>
@@ -322,7 +374,14 @@ const Left: Component = () => (
         <div class="fx-scroll">
             <Head title="The seed must contain">
                 <Show when={state.cards.length}>
-                    <button type="button" onClick={clearCards}>
+                    <SaveBox
+                        label="Save"
+                        title="Save all cards as"
+                        section="galaxies"
+                        name={nameForGalaxy}
+                        onSave={saveGalaxy}
+                    />
+                    <button type="button" onClick={removeAllCards}>
                         Clear all
                     </button>
                 </Show>
@@ -630,6 +689,13 @@ const Editor: Component<{ card: Card; spec: Spec }> = (props) => {
                             Duplicate
                         </Btn>
                     </Show>
+                    <SaveBox
+                        label="Save system"
+                        title="Save this system as"
+                        section="systems"
+                        name={() => nameForSystem(props.card)}
+                        onSave={(name) => saveSystem(props.card, name)}
+                    />
                 </div>
             </div>
             <div
@@ -1019,13 +1085,28 @@ export const Finder: Component = () => {
                 </svg>
                 <b>DSP Seed Finder</b>
                 <nav>
-                    <span class="on">Systems</span>
+                    <button
+                        type="button"
+                        classList={{ on: page() === "cards" }}
+                        aria-current={page() === "cards" ? "page" : undefined}
+                        onClick={() => setPage("cards")}
+                    >
+                        Systems
+                    </button>
                     <span
                         tabindex="0"
                         data-why="The galaxy view comes in a later step."
                     >
                         Galaxy
                     </span>
+                    <button
+                        type="button"
+                        classList={{ on: page() === "saved" }}
+                        aria-current={page() === "saved" ? "page" : undefined}
+                        onClick={() => setPage("saved")}
+                    >
+                        Saved
+                    </button>
                 </nav>
                 <label>
                     Stars
@@ -1035,9 +1116,7 @@ export const Finder: Component = () => {
                             setState("starCount", +e.currentTarget.value)
                         }
                     >
-                        <For
-                            each={Array.from({ length: 33 }, (_, i) => 64 - i)}
-                        >
+                        <For each={STAR_COUNTS}>
                             {(n) => <option value={n}>{n}</option>}
                         </For>
                     </select>
@@ -1050,7 +1129,7 @@ export const Finder: Component = () => {
                             setState("resources", +e.currentTarget.value)
                         }
                     >
-                        <For each={[0.1, 0.5, 0.8, 1, 1.5, 2, 3, 5, 8, 100]}>
+                        <For each={RESOURCE_RATES}>
                             {(n) => (
                                 <option value={n}>
                                     {n === 100 ? "Infinite" : `${n}×`}
@@ -1063,30 +1142,47 @@ export const Finder: Component = () => {
             <main class="fx-shell">
                 <Left />
                 <section class="fx-mid">
-                    <Show
-                        when={currentCard()}
-                        keyed
-                        fallback={
-                            <div class="fx-empty">
-                                <h1>What should the seed contain?</h1>
-                                <p>
-                                    Add a system, then pick its star, distance,
-                                    resources and planets.
-                                </p>
-                                <AddSystem />
-                            </div>
-                        }
-                    >
-                        {(c) => (
-                            <Show when={c.variants[state.variant]}>
-                                {(v) => <Editor card={c} spec={v()} />}
-                            </Show>
-                        )}
+                    <Show when={page() === "saved"}>
+                        <SavedPage />
+                    </Show>
+                    <Show when={page() === "cards"}>
+                        <Show
+                            when={currentCard()}
+                            keyed
+                            fallback={
+                                <div class="fx-empty">
+                                    <h1>What should the seed contain?</h1>
+                                    <p>
+                                        Add a system, then pick its star,
+                                        distance, resources and planets.
+                                    </p>
+                                    <AddSystem />
+                                    <Show when={library().galaxies.length}>
+                                        <button
+                                            type="button"
+                                            class="fx-link"
+                                            onClick={() => setPage("saved")}
+                                        >
+                                            Open a saved galaxy
+                                        </button>
+                                    </Show>
+                                </div>
+                            }
+                        >
+                            {(c) => (
+                                <Show when={c.variants[state.variant]}>
+                                    {(v) => <Editor card={c} spec={v()} />}
+                                </Show>
+                            )}
+                        </Show>
                     </Show>
                 </section>
                 <aside class="fx-right">
                     <div class="fx-scroll">
-                        <Show when={currentCard()}>
+                        <Show when={page() === "saved"}>
+                            <SavedHelp />
+                        </Show>
+                        <Show when={page() === "cards" && currentCard()}>
                             <Show
                                 when={currentSlot()}
                                 fallback={<PlanetList />}
@@ -1097,6 +1193,7 @@ export const Finder: Component = () => {
                     </div>
                 </aside>
             </main>
+            <MessageBar />
             <TipLayer />
         </>
     )

@@ -160,10 +160,15 @@ svg {
     margin: 0 auto 0 48px;
     color: var(--ink3);
 }
-.fx-top nav span {
+.fx-top nav > * {
     display: flex;
     align-items: center;
+}
+.fx-top nav span {
     opacity: 0.5;
+}
+.fx-top nav button:hover {
+    color: var(--ink);
 }
 .fx-top nav .on {
     color: var(--ink);
@@ -237,7 +242,10 @@ svg {
     color: var(--ink3);
     text-align: right;
 }
-.fx-note button:hover,
+.fx-note > button:hover,
+.sv > button:hover,
+.fx-link:hover,
+.lb-b button:hover:not([aria-disabled="true"]),
 .pl-top button:hover,
 .ed-or button:hover {
     color: var(--ink);
@@ -494,6 +502,9 @@ svg {
 .mn.add .mn-list {
     top: 46px;
 }
+.fx-empty .mn.add {
+    padding-bottom: 0;
+}
 .mn.add > button,
 .fx-add {
     width: 100%;
@@ -593,6 +604,189 @@ svg {
     color: var(--ink);
     font-weight: 600;
     box-shadow: 0 4px 0 -2px var(--ink);
+}
+/* ---------- saving ---------- */
+.fx-note:has(.sv) {
+    display: flex;
+    gap: 14px;
+    white-space: nowrap;
+}
+.sv form {
+    display: block;
+    width: 236px;
+    padding: 8px 14px 10px;
+    font-size: 12px;
+    text-align: left;
+    color: var(--ink2);
+}
+.sv input {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+    padding: 5px 8px;
+    font: 14px var(--font);
+    color: var(--ink);
+    background: rgb(0 0 0 / 0.35);
+    border: 1px solid var(--dot);
+}
+.sv input:focus {
+    outline: none;
+    border-color: var(--ink);
+}
+.sv p {
+    min-height: 17px;
+    margin: 6px 0 10px;
+    color: var(--ink3);
+}
+.mn-list .go,
+.lb-b .go {
+    display: inline-block;
+    width: auto;
+    height: 30px;
+    padding: 0 16px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--hot);
+    border: 1px solid var(--hot);
+}
+.mn-list .go:hover:not([aria-disabled="true"]),
+.lb-b .go:hover:not([aria-disabled="true"]) {
+    background: rgb(232 135 95 / 0.16);
+    text-decoration: none;
+}
+.sv .mn-list {
+    left: auto;
+    right: 0;
+    z-index: 6;
+}
+/* As far to the right as the panel reaches. */
+.fx-left .sv .mn-list {
+    right: -64px;
+}
+.mn-list h3 {
+    padding: 8px 14px 2px;
+    font-size: 12px;
+    color: var(--ink3);
+    border-top: 1px solid var(--hair);
+}
+.mn-saved {
+    max-width: 236px;
+    max-height: 190px;
+    overflow-y: auto;
+}
+.mn-saved span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.fx-link {
+    margin-top: 16px;
+    color: var(--ink2);
+}
+.lb-e {
+    display: grid;
+    grid-template-columns: 236px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 18px;
+    margin: 0 var(--pad);
+    padding: 8px 0;
+    border-top: 1px solid var(--hair);
+}
+.lb-e:last-child {
+    border-bottom: 1px solid var(--hair);
+}
+.lb-p svg {
+    display: block;
+}
+.lb-home {
+    fill: none;
+    stroke: var(--home);
+    stroke-width: 1.4;
+}
+.lb-t p {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    padding-left: 5px;
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--ink2);
+}
+.lb-name {
+    width: 100%;
+    padding: 2px 4px;
+    font: 600 14px var(--font);
+    color: var(--ink);
+    text-overflow: ellipsis;
+    background: none;
+    border: 1px solid transparent;
+}
+.lb-name:hover {
+    border-color: var(--hair);
+}
+.lb-name:focus {
+    outline: none;
+    background: rgb(0 0 0 / 0.35);
+    border-color: var(--ink);
+}
+.lb-name.bad {
+    border-color: var(--warn);
+}
+.lb-b {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 13px;
+    color: var(--ink2);
+}
+.lb-b .go {
+    min-width: 66px;
+}
+.lb-b [aria-disabled="true"] {
+    opacity: 0.4;
+}
+/* Says what has just happened; an open menu goes over it. */
+.ms {
+    position: fixed;
+    z-index: 4;
+    left: 0;
+    right: 0;
+    bottom: 24px;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+}
+.ms > div {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    max-width: min(640px, calc(100vw - 48px));
+    padding: 8px 10px 8px 16px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    box-shadow: 4px 4px 0 #000;
+    pointer-events: auto;
+}
+.ms .bad {
+    border-color: var(--warn);
+}
+.ms .undo {
+    font-weight: 600;
+    color: var(--hot);
+}
+.ms .undo:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+@media (max-width: 1400px) {
+    .lb-e {
+        grid-template-columns: 236px minmax(0, 1fr);
+    }
+    .lb-b {
+        grid-column: 2;
+        padding-left: 5px;
+    }
 }
 .ed-stage {
     /* The drawing grows with the moons in it. */
