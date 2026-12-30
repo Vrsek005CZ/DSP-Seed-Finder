@@ -5,13 +5,16 @@ import {
     JSX,
     Show,
     createEffect,
+    createMemo,
     createSignal,
     onCleanup,
     onMount,
+    splitProps,
 } from "solid-js"
 import { RESOURCES, ResourceInfo, ResourceKey, resourceInfo } from "./game"
 import {
     FAR,
+    NEAR,
     Wanted,
     formatAmount,
     parseAmount,
@@ -27,6 +30,45 @@ export const Head: Component<{ title: string; children?: JSX.Element }> = (
         <div class="fx-note">{props.children}</div>
     </div>
 )
+
+/**
+ * A button that can be locked. It stays reachable, so that hovering over it or
+ * focusing it can say why (see Tip.tsx).
+ */
+export const Btn: Component<
+    Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "onClick"> & {
+        /** Why it cannot be chosen; null = it can. */
+        why?: string | null
+        /** Chosen already: it can always be taken back. */
+        on?: boolean
+        /** Heading of the explanation. */
+        name?: string
+        /** Name shown on hover even when nothing is wrong. */
+        tip?: string
+        onClick: () => void
+    }
+> = (props) => {
+    const [own, rest] = splitProps(props, [
+        "why",
+        "on",
+        "name",
+        "tip",
+        "onClick",
+    ])
+    const why = createMemo(() => own.why ?? undefined)
+    const locked = () => why() !== undefined && !own.on
+    return (
+        <button
+            type="button"
+            {...rest}
+            aria-pressed={rest.role ? undefined : own.on}
+            aria-disabled={locked() ? "true" : undefined}
+            data-why={why()}
+            data-tip={own.tip ?? (why() && own.name)}
+            onClick={() => !locked() && own.onClick()}
+        />
+    )
+}
 
 /** Least amount of a resource; empty = any amount. */
 export const AmountInput: Component<{
@@ -73,52 +115,41 @@ const GROUPS: { name: string; group: ResourceInfo["group"] }[] = [
 
 export const ResourcePicker: Component<{
     wanted: Wanted
-    allowed: Set<ResourceKey>
-    /** Said about resources that cannot occur here. */
-    why: string
+    /** Why the resource cannot occur here, or null. */
+    why: (key: ResourceKey) => string | null
     compact?: boolean
     edit: (fn: (w: Wanted) => void) => void
 }> = (props) => {
     const on = (key: ResourceKey) => props.wanted[key] !== undefined
-    const groups = () =>
-        GROUPS.map((g) => ({
-            ...g,
-            items: RESOURCES.filter(
-                (r) =>
-                    r.group === g.group &&
-                    (!props.compact || on(r.key) || props.allowed.has(r.key)),
-            ),
-        })).filter((g) => g.items.length)
     const setAmount = (key: ResourceKey, n: number) =>
         props.edit((w) => (w[key] = n))
     return (
         <div class="rp" classList={{ compact: props.compact }}>
-            <For each={groups()}>
+            <For each={GROUPS}>
                 {(g) => (
                     <div class={`rp-group ${g.group}`}>
                         <h3>{g.name}</h3>
                         <div class="rp-items">
-                            <For each={g.items}>
+                            <For
+                                each={RESOURCES.filter(
+                                    (r) => r.group === g.group,
+                                )}
+                            >
                                 {(r) => (
                                     <div
                                         class="rp-item"
-                                        classList={{
-                                            on: on(r.key),
-                                            never: !props.allowed.has(r.key),
-                                        }}
+                                        classList={{ on: on(r.key) }}
                                     >
-                                        <button
-                                            type="button"
-                                            aria-pressed={on(r.key)}
-                                            disabled={
-                                                !on(r.key) &&
-                                                !props.allowed.has(r.key)
-                                            }
-                                            title={
-                                                props.allowed.has(r.key)
+                                        <Btn
+                                            on={on(r.key)}
+                                            why={props.why(r.key)}
+                                            name={r.name}
+                                            tip={
+                                                props.compact
                                                     ? r.name
-                                                    : `${r.name}: ${props.why}`
+                                                    : undefined
                                             }
+                                            aria-label={r.name}
                                             onClick={() =>
                                                 props.edit((w) =>
                                                     toggleWanted(w, r.key),
@@ -127,7 +158,7 @@ export const ResourcePicker: Component<{
                                         >
                                             <img src={r.icon} alt="" />
                                             <span>{r.name}</span>
-                                        </button>
+                                        </Btn>
                                         <Show
                                             when={
                                                 !props.compact &&
@@ -196,36 +227,50 @@ export const Stepper: Component<{
     prefix?: string
     unit?: string
     none?: string
+    /** Why it cannot be set to this number, or null. */
+    why?: (n: number) => string | null
+    /** Said when the highest number is reached. */
+    top: string
     onChange: (n: number) => void
 }> = (props) => {
     const step = () => props.step ?? 1
-    const set = (n: number) =>
-        props.onChange(+Math.min(props.max, Math.max(props.min, n)).toFixed(2))
+    const by = (n: number) =>
+        +Math.min(props.max, Math.max(props.min, props.value + n)).toFixed(2)
     const unset = () => props.none !== undefined && props.value <= props.min
     return (
         <div class="st" classList={{ on: !unset() }}>
             <span class="st-k">{props.label}</span>
-            <button
-                type="button"
+            <Btn
                 aria-label={`Less: ${props.label}`}
-                disabled={props.value <= props.min}
-                onClick={() => set(props.value - step())}
+                name={props.label}
+                why={
+                    props.value > props.min
+                        ? null
+                        : props.none
+                          ? "Not limited yet, so there is nothing to lower."
+                          : `It cannot be less than ${props.min}.`
+                }
+                onClick={() => props.onChange(by(-step()))}
             >
                 −
-            </button>
+            </Btn>
             <output class="num">
                 {unset()
                     ? props.none
                     : `${props.prefix ?? ""}${props.value}${props.unit ?? ""}`}
             </output>
-            <button
-                type="button"
+            <Btn
                 aria-label={`More: ${props.label}`}
-                disabled={props.value >= props.max}
-                onClick={() => set(props.value + step())}
+                name={props.label}
+                why={
+                    props.value >= props.max
+                        ? props.top
+                        : props.why?.(by(step()))
+                }
+                onClick={() => props.onChange(by(step()))}
             >
                 +
-            </button>
+            </Btn>
         </div>
     )
 }
@@ -245,7 +290,10 @@ export const DistanceRuler: Component<{
     const setLo = (n: number) =>
         props.onChange(Math.max(0, Math.min(n, hi() - 1)), props.max)
     const setHi = (n: number) =>
-        props.onChange(props.min, n >= FAR ? null : Math.max(n, props.min + 1))
+        props.onChange(
+            props.min,
+            n >= FAR ? null : Math.max(n, props.min + 1, NEAR),
+        )
     const at = (e: PointerEvent) => {
         const b = track.getBoundingClientRect()
         return toLy((e.clientX - b.left) / b.width)

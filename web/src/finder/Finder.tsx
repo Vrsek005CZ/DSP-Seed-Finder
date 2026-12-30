@@ -13,19 +13,29 @@ import "./finder.css"
 import { createNebula } from "./dspbp/nebula.js"
 import {
     PLANET_GROUPS,
+    ResourceKey,
     STARS,
     StarKind,
-    possibleKinds,
     resourceInfo,
 } from "./game"
 import {
+    needOf,
+    needOfStars,
+    problems,
+    whyNot,
+    whyNotCard,
+    whyNotStar,
+} from "./limits"
+import {
     Card,
     MAX_PLANETS,
+    MoreConditions,
+    Slot,
     Spec,
+    Wanted,
     addCard,
     addSlot,
     addVariant,
-    allowedResources,
     cardTitle,
     clearCards,
     copyCard,
@@ -36,12 +46,14 @@ import {
     editSlot,
     editSpec,
     isGiant,
+    newSlot,
     openCard,
-    problems,
+    planetTotal,
     removeCard,
     removeSlot,
     removeVariant,
     save,
+    sceneOf,
     sentence,
     setCount,
     setState,
@@ -49,8 +61,10 @@ import {
     state,
     toggle,
     wantedKeys,
+    withSlot,
 } from "./model"
 import {
+    Btn,
     DistanceRuler,
     Head,
     Menu,
@@ -59,6 +73,58 @@ import {
     useWidth,
 } from "./controls"
 import { PlanetPicture, StarPicture, SystemDrawing } from "./SystemDrawing"
+import { TipLayer } from "./Tip"
+import { plural } from "./words"
+
+// ---------- what can be chosen ----------
+
+/** A plain copy, to try changes on. Reading it follows every part of it. */
+const copyOf = <T,>(x: T): T => JSON.parse(JSON.stringify(x))
+const without = (w: Wanted, key: ResourceKey): Wanted =>
+    Object.fromEntries(Object.entries(w).filter(([k]) => k !== key))
+
+/** Says why a choice on the open card is impossible, or null. */
+function createWhy(card: () => Card, spec: () => Spec) {
+    const scene = createMemo(() => sceneOf(card()))
+    const now = createMemo(() => copyOf(spec()))
+    const change = (before: Partial<Spec>, after: Partial<Spec>) =>
+        whyNot(scene(), { ...now(), ...before }, { ...now(), ...after })
+    const slots = (id: number, s: Partial<Slot>) => ({
+        slots: now().slots.map((p) => (p.id === id ? { ...p, ...s } : p)),
+    })
+    return {
+        star: (k: StarKind) => whyNotStar(scene(), now(), k),
+        resource(key: ResourceKey) {
+            const rest = without(now().wanted, key)
+            return change({ wanted: rest }, { wanted: { ...rest, [key]: 0 } })
+        },
+        planets(n: number) {
+            const have = now().slots.length
+            return n < have
+                ? `This card already describes ${plural(have, "planet")}.`
+                : change({ planets: 0, exactPlanets: false }, { planets: n })
+        },
+        exact: () =>
+            now().planets
+                ? change({ exactPlanets: false }, { exactPlanets: true })
+                : "Choose the number of planets first.",
+        more: (m: Partial<MoreConditions>) =>
+            change({}, { more: { ...now().more, ...m } }),
+        count: (n: number) =>
+            whyNotCard(
+                scene().others,
+                { ...needOf(card()), count: n },
+                scene().starCount,
+            ),
+        addPlanet: () =>
+            whyNot(scene(), now(), withSlot(now(), newSlot({ id: 0 }))),
+        slot: (id: number, before: Partial<Slot>, after: Partial<Slot>) =>
+            change(slots(id, before), slots(id, after)),
+    }
+}
+/** Why there cannot be one more card with these stars. */
+const whyNoCard = (need: ReturnType<typeof needOf>) =>
+    whyNotCard(state.cards.map(needOf), need, state.starCount)
 
 // ---------- background ----------
 
@@ -106,23 +172,25 @@ const AddSystem: Component = () => (
     >
         {(close) => (
             <>
-                <Show when={!state.cards.some((c) => c.start)}>
-                    <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                            addCard({}, true)
-                            close()
-                        }}
-                    >
-                        <i class="home" /> Starting system
-                    </button>
-                </Show>
+                <Btn
+                    role="menuitem"
+                    why={
+                        state.cards.some((c) => c.start)
+                            ? "A galaxy has only one starting system, and it already has a card."
+                            : null
+                    }
+                    onClick={() => {
+                        addCard({}, true)
+                        close()
+                    }}
+                >
+                    <i class="home" /> Starting system
+                </Btn>
                 <For each={TEMPLATES}>
                     {(t) => (
-                        <button
-                            type="button"
+                        <Btn
                             role="menuitem"
+                            why={whyNoCard(needOfStars(t.stars))}
                             onClick={() => {
                                 addCard({ stars: [...t.stars] })
                                 close()
@@ -132,7 +200,7 @@ const AddSystem: Component = () => (
                                 <StarPicture stars={t.stars} r={7} />
                             </svg>
                             {t.name}
-                        </button>
+                        </Btn>
                     )}
                 </For>
             </>
@@ -148,8 +216,10 @@ const CardItem: Component<{ card: Card }> = (props) => {
             ...v().slots.flatMap((s) => wantedKeys(s.wanted)),
         ]),
     ]
-    const bad = () =>
-        props.card.variants.every((x) => problems(props.card, x).length)
+    const bad = createMemo(() => {
+        const scene = sceneOf(props.card, true)
+        return props.card.variants.every((x) => problems(scene, x).length)
+    })
     return (
         <li
             class="cd"
@@ -241,17 +311,23 @@ const Left: Component = () => (
                 <span>How rare it is and how long a search takes</span>
                 <span>shown here once the search is connected</span>
             </div>
-            <button type="button" class="hot" disabled>
+            <Btn
+                class="hot"
+                why="This is a preview of the cards. The search comes in a later step."
+                onClick={() => {}}
+            >
                 <b>Start search</b>
                 <span>Not in this preview yet</span>
-            </button>
+            </Btn>
         </div>
     </aside>
 )
 
 // ---------- middle: the open card ----------
 
-const StarPicker: Component<{ card: Card; spec: Spec }> = (props) => {
+type Why = ReturnType<typeof createWhy>
+
+const StarPicker: Component<{ spec: Spec; why: Why }> = (props) => {
     const groups = [
         { name: "Main sequence", group: "main" },
         { name: "Giants", group: "giant" },
@@ -259,13 +335,7 @@ const StarPicker: Component<{ card: Card; spec: Spec }> = (props) => {
     ]
     return (
         <div class="sp">
-            <For
-                each={
-                    props.card.start
-                        ? groups.filter((g) => g.group === "main")
-                        : groups
-                }
-            >
+            <For each={groups}>
                 {(g) => (
                     <div class="sp-g">
                         <h3>{g.name}</h3>
@@ -274,18 +344,17 @@ const StarPicker: Component<{ card: Card; spec: Spec }> = (props) => {
                                 each={STARS.filter((s) => s.group === g.group)}
                             >
                                 {(s) => (
-                                    <button
-                                        type="button"
+                                    <Btn
                                         class="sp-s"
                                         classList={{
                                             on: props.spec.stars.includes(
                                                 s.kind,
                                             ),
                                         }}
-                                        aria-pressed={props.spec.stars.includes(
-                                            s.kind,
-                                        )}
-                                        title={s.name}
+                                        on={props.spec.stars.includes(s.kind)}
+                                        name={s.name}
+                                        aria-label={s.name}
+                                        why={props.why.star(s.kind)}
                                         onClick={() =>
                                             editSpec((v) => {
                                                 v.stars = toggle(
@@ -306,7 +375,7 @@ const StarPicker: Component<{ card: Card; spec: Spec }> = (props) => {
                                             />
                                         </svg>
                                         <span>{s.short}</span>
-                                    </button>
+                                    </Btn>
                                 )}
                             </For>
                         </div>
@@ -317,7 +386,7 @@ const StarPicker: Component<{ card: Card; spec: Spec }> = (props) => {
     )
 }
 
-const PlanetCount: Component<{ spec: Spec }> = (props) => {
+const PlanetCount: Component<{ spec: Spec; why: Why }> = (props) => {
     const set = (n: number) =>
         editSpec((v) => {
             v.planets = n && Math.max(n, v.slots.length)
@@ -335,45 +404,47 @@ const PlanetCount: Component<{ spec: Spec }> = (props) => {
                 </button>
                 <For each={[1, 2, 3, 4, 5, 6]}>
                     {(n) => (
-                        <button
-                            type="button"
+                        <Btn
                             class="num"
                             classList={{ on: props.spec.planets === n }}
-                            disabled={n < props.spec.slots.length}
+                            on={props.spec.planets === n}
+                            name={plural(n, "planet")}
+                            why={props.why.planets(n)}
                             onClick={() => set(n)}
                         >
                             {n}
-                        </button>
+                        </Btn>
                     )}
                 </For>
             </div>
             <div class="pc-m">
-                <button
-                    type="button"
+                <Btn
                     classList={{
                         on: !!props.spec.planets && !props.spec.exactPlanets,
                     }}
-                    disabled={!props.spec.planets}
+                    why={
+                        props.spec.planets
+                            ? null
+                            : "Choose the number of planets first."
+                    }
                     onClick={() => editSpec((v) => (v.exactPlanets = false))}
                 >
                     or more
-                </button>
-                <button
-                    type="button"
-                    classList={{
-                        on: !!props.spec.planets && props.spec.exactPlanets,
-                    }}
-                    disabled={!props.spec.planets}
+                </Btn>
+                <Btn
+                    classList={{ on: props.spec.exactPlanets }}
+                    on={props.spec.exactPlanets}
+                    why={props.why.exact()}
                     onClick={() => editSpec((v) => (v.exactPlanets = true))}
                 >
                     exactly
-                </button>
+                </Btn>
             </div>
         </div>
     )
 }
 
-const More: Component<{ card: Card; spec: Spec }> = (props) => {
+const More: Component<{ card: Card; spec: Spec; why: Why }> = (props) => {
     const m = () => props.spec.more
     const used = () =>
         [
@@ -397,10 +468,12 @@ const More: Component<{ card: Card; spec: Spec }> = (props) => {
                     label="Luminosity"
                     value={m().luminosity}
                     min={0}
-                    max={2.6}
+                    max={2.7}
                     step={0.1}
                     prefix="≥ "
                     none="any"
+                    why={(n) => props.why.more({ luminosity: n })}
+                    top="No star in the game is brighter."
                     onChange={(n) => editSpec((v) => (v.more.luminosity = n))}
                 />
                 <Stepper
@@ -412,6 +485,8 @@ const More: Component<{ card: Card; spec: Spec }> = (props) => {
                     prefix="≥ "
                     unit=" AU"
                     none="any"
+                    why={(n) => props.why.more({ dyson: n })}
+                    top="No Dyson sphere can be larger."
                     onChange={(n) => editSpec((v) => (v.more.dyson = n))}
                 />
                 <Stepper
@@ -421,6 +496,8 @@ const More: Component<{ card: Card; spec: Spec }> = (props) => {
                     max={MAX_PLANETS}
                     prefix="≥ "
                     none="any"
+                    why={(n) => props.why.more({ inDyson: n })}
+                    top="No system has more planets."
                     onChange={(n) => editSpec((v) => (v.more.inDyson = n))}
                 />
                 <Stepper
@@ -430,6 +507,8 @@ const More: Component<{ card: Card; spec: Spec }> = (props) => {
                     max={MAX_PLANETS}
                     prefix="≥ "
                     none="any"
+                    why={(n) => props.why.more({ tidal: n })}
+                    top="No system has more planets."
                     onChange={(n) => editSpec((v) => (v.more.tidal = n))}
                 />
                 <Stepper
@@ -439,6 +518,7 @@ const More: Component<{ card: Card; spec: Spec }> = (props) => {
                     max={8}
                     prefix="≤ "
                     none="any"
+                    top="No system has more hives than this."
                     onChange={(n) =>
                         editSpec((v) => (v.more.hives = n < 0 ? null : n))
                     }
@@ -450,6 +530,8 @@ const More: Component<{ card: Card; spec: Spec }> = (props) => {
                         min={1}
                         max={10}
                         prefix="≥ "
+                        why={props.why.count}
+                        top="One card can ask for 10 systems at most."
                         onChange={setCount}
                     />
                 </Show>
@@ -461,10 +543,13 @@ const More: Component<{ card: Card; spec: Spec }> = (props) => {
 const Editor: Component<{ card: Card; spec: Spec }> = (props) => {
     let stage!: HTMLDivElement
     const width = useWidth(() => stage)
-    const allowed = createMemo(() =>
-        allowedResources(props.card, props.spec, null),
+    const why = createWhy(
+        () => props.card,
+        () => props.spec,
     )
-    const wrong = createMemo(() => problems(props.card, props.spec))
+    const wrong = createMemo(() =>
+        problems(sceneOf(props.card, true), props.spec),
+    )
     return (
         <div class="fx-scroll ed">
             <div class="ed-top">
@@ -502,12 +587,12 @@ const Editor: Component<{ card: Card; spec: Spec }> = (props) => {
                         Add alternative
                     </button>
                     <Show when={!props.card.start}>
-                        <button
-                            type="button"
+                        <Btn
+                            why={whyNoCard(needOf(props.card))}
                             onClick={() => copyCard(props.card.id)}
                         >
                             Duplicate
-                        </button>
+                        </Btn>
                     </Show>
                 </div>
             </div>
@@ -526,6 +611,7 @@ const Editor: Component<{ card: Card; spec: Spec }> = (props) => {
                         selected={state.slot}
                         onPick={(id) => setState("slot", id)}
                         onAdd={() => addSlot()}
+                        whyNotAdd={why.addPlanet()}
                     />
                 </Show>
             </div>
@@ -535,12 +621,25 @@ const Editor: Component<{ card: Card; spec: Spec }> = (props) => {
                     : sentence(props.card, props.spec)}
             </p>
 
-            <Head title="Star">
-                {props.spec.stars.length ? "Any of the selected" : "Any star"}
-            </Head>
-            <StarPicker card={props.card} spec={props.spec} />
-
-            <Show when={!props.card.start}>
+            <Show
+                when={!props.card.start}
+                fallback={
+                    <>
+                        <Head title="Star and planets" />
+                        <p class="fx-hint">
+                            Every galaxy starts at a G star with 4 planets:
+                            Mariterra, the giant it orbits and two more. Add a
+                            planet to say what any of them must be.
+                        </p>
+                    </>
+                }
+            >
+                <Head title="Star">
+                    {props.spec.stars.length
+                        ? "Any of the selected"
+                        : "Any star"}
+                </Head>
+                <StarPicker spec={props.spec} why={why} />
                 <Head title="Distance from the start, light years">
                     {distText(props.spec)}
                 </Head>
@@ -554,28 +653,22 @@ const Editor: Component<{ card: Card; spec: Spec }> = (props) => {
                         })
                     }
                 />
+                <div class="ed-row">
+                    <h2>Planets in the system</h2>
+                    <PlanetCount spec={props.spec} why={why} />
+                </div>
             </Show>
-
-            <div class="ed-row">
-                <h2>Planets in the system</h2>
-                <PlanetCount spec={props.spec} />
-            </div>
 
             <Head title="Resources in the whole system">
                 Click to require, then type the least amount if it matters
             </Head>
             <ResourcePicker
                 wanted={props.spec.wanted}
-                allowed={allowed()}
-                why={
-                    props.card.start
-                        ? "never in the starting system"
-                        : "never around this star"
-                }
+                why={why.resource}
                 edit={(fn) => editSpec((v) => fn(v.wanted))}
             />
 
-            <More card={props.card} spec={props.spec} />
+            <More card={props.card} spec={props.spec} why={why} />
         </div>
     )
 }
@@ -584,12 +677,18 @@ const Editor: Component<{ card: Card; spec: Spec }> = (props) => {
 
 const PlanetPanel: Component = () => {
     const slot = () => currentSlot()!
-    const kinds = createMemo(
-        () => new Set(possibleKinds(currentCard()!.start).map((k) => k.name)),
+    const why = createWhy(
+        () => currentCard()!,
+        () => currentSpec()!,
     )
-    const allowed = createMemo(() =>
-        allowedResources(currentCard()!, currentSpec()!, slot()),
-    )
+    const whyResource = (key: ResourceKey) => {
+        const rest = without(slot().wanted, key)
+        return why.slot(
+            slot().id,
+            { wanted: rest },
+            { wanted: { ...rest, [key]: 0 } },
+        )
+    }
     return (
         <>
             <div class="pl-top">
@@ -621,33 +720,25 @@ const PlanetPanel: Component = () => {
                             <div class="pk-g">
                                 <For each={g.kinds}>
                                     {(k) => (
-                                        <button
-                                            type="button"
+                                        <Btn
                                             classList={{
                                                 on: slot().kinds.includes(
                                                     k.name,
                                                 ),
                                             }}
-                                            aria-pressed={slot().kinds.includes(
-                                                k.name,
+                                            on={slot().kinds.includes(k.name)}
+                                            name={k.name}
+                                            why={why.slot(
+                                                slot().id,
+                                                { kinds: [] },
+                                                { kinds: [k.name] },
                                             )}
-                                            disabled={
-                                                !kinds().has(k.name) &&
-                                                !slot().kinds.includes(k.name)
-                                            }
-                                            title={
-                                                kinds().has(k.name)
-                                                    ? k.name
-                                                    : `${k.name}: ${k.birthOnly ? "only" : "never"} in the starting system`
-                                            }
                                             onClick={() =>
                                                 editSlot((s) => {
                                                     s.kinds = toggle(
                                                         s.kinds,
                                                         k.name,
                                                     )
-                                                    if (isGiant(s))
-                                                        s.moon = false
                                                 })
                                             }
                                         >
@@ -662,7 +753,7 @@ const PlanetPanel: Component = () => {
                                                 />
                                             </svg>
                                             <span>{k.name}</span>
-                                        </button>
+                                        </Btn>
                                     )}
                                 </For>
                             </div>
@@ -674,17 +765,18 @@ const PlanetPanel: Component = () => {
             <ResourcePicker
                 compact
                 wanted={slot().wanted}
-                allowed={allowed()}
-                why="never on this planet type"
+                why={whyResource}
                 edit={(fn) => editSlot((s) => fn(s.wanted))}
             />
             <Head title="Orbit" />
             <div class="tg">
-                <button
-                    type="button"
+                <Btn
                     role="switch"
                     aria-checked={slot().tidal}
                     classList={{ on: slot().tidal }}
+                    on={slot().tidal}
+                    name="Tidally locked"
+                    why={why.slot(slot().id, { tidal: false }, { tidal: true })}
                     onClick={() => editSlot((s) => (s.tidal = !s.tidal))}
                 >
                     <i />
@@ -692,13 +784,14 @@ const PlanetPanel: Component = () => {
                         Tidally locked
                         <small>One side always faces the star</small>
                     </span>
-                </button>
-                <button
-                    type="button"
+                </Btn>
+                <Btn
                     role="switch"
                     aria-checked={slot().moon}
                     classList={{ on: slot().moon }}
-                    disabled={isGiant(slot())}
+                    on={slot().moon}
+                    name="Orbits a giant"
+                    why={why.slot(slot().id, { moon: false }, { moon: true })}
                     onClick={() => editSlot((s) => (s.moon = !s.moon))}
                 >
                     <i />
@@ -706,81 +799,89 @@ const PlanetPanel: Component = () => {
                         Orbits a giant
                         <small>A moon of a gas or ice giant</small>
                     </span>
-                </button>
+                </Btn>
             </div>
         </>
     )
 }
 
-const PlanetList: Component = () => (
-    <>
-        <Head title="Planets on this card" />
-        <Show
-            when={currentSpec()?.slots.length}
-            fallback={
-                <p class="fx-hint">
-                    No planet described yet. Add one to say what type it must be
-                    and what must be on it.
-                </p>
-            }
-        >
-            <ul class="pls">
-                <For each={currentSpec()!.slots}>
-                    {(s) => (
-                        <li>
-                            <button
-                                type="button"
-                                onClick={() => setState("slot", s.id)}
-                            >
-                                <svg
-                                    width="40"
-                                    height="40"
-                                    viewBox="-20 -20 40 40"
+const PlanetList: Component = () => {
+    const why = createWhy(
+        () => currentCard()!,
+        () => currentSpec()!,
+    )
+    return (
+        <>
+            <Head title="Planets on this card" />
+            <Show
+                when={currentSpec()?.slots.length}
+                fallback={
+                    <p class="fx-hint">
+                        No planet described yet. Add one to say what type it
+                        must be and what must be on it.
+                    </p>
+                }
+            >
+                <ul class="pls">
+                    <For each={currentSpec()!.slots}>
+                        {(s) => (
+                            <li>
+                                <button
+                                    type="button"
+                                    onClick={() => setState("slot", s.id)}
                                 >
-                                    <PlanetPicture kinds={s.kinds} r={13} />
-                                </svg>
-                                <span>
-                                    {slotName(s)}
-                                    <small>
-                                        {[
-                                            s.tidal && "tidally locked",
-                                            s.moon && "orbits a giant",
-                                        ]
-                                            .filter(Boolean)
-                                            .join(", ")}
-                                    </small>
-                                </span>
-                                <span class="pls-i">
-                                    <For
-                                        each={wantedKeys(s.wanted).slice(0, 4)}
+                                    <svg
+                                        width="40"
+                                        height="40"
+                                        viewBox="-20 -20 40 40"
                                     >
-                                        {(k) => (
-                                            <img
-                                                src={resourceInfo(k).icon}
-                                                alt={resourceInfo(k).name}
-                                            />
-                                        )}
-                                    </For>
-                                </span>
-                            </button>
-                        </li>
-                    )}
-                </For>
-            </ul>
-        </Show>
-        <Show when={(currentSpec()?.slots.length ?? 0) < MAX_PLANETS}>
-            <button type="button" class="fx-add" onClick={() => addSlot()}>
+                                        <PlanetPicture kinds={s.kinds} r={13} />
+                                    </svg>
+                                    <span>
+                                        {slotName(s)}
+                                        <small>
+                                            {[
+                                                s.tidal && "tidally locked",
+                                                s.moon && "orbits a giant",
+                                            ]
+                                                .filter(Boolean)
+                                                .join(", ")}
+                                        </small>
+                                    </span>
+                                    <span class="pls-i">
+                                        <For
+                                            each={wantedKeys(s.wanted).slice(
+                                                0,
+                                                4,
+                                            )}
+                                        >
+                                            {(k) => (
+                                                <img
+                                                    src={resourceInfo(k).icon}
+                                                    alt={resourceInfo(k).name}
+                                                />
+                                            )}
+                                        </For>
+                                    </span>
+                                </button>
+                            </li>
+                        )}
+                    </For>
+                </ul>
+            </Show>
+            <Btn class="fx-add" why={why.addPlanet()} onClick={() => addSlot()}>
                 <b>+</b> Add planet
-            </button>
-        </Show>
-        <Head title="How a card is matched" />
-        <p class="fx-hint">
-            A card means “at least this”: the system may have more planets and
-            resources than you ask for. Two cards are always two different
-            systems, and two planets on a card are two different planets.
-        </p>
-    </>
-)
+            </Btn>
+            <Head title="How a card is matched" />
+            <p class="fx-hint">
+                A card means “at least this”: the system may have more planets
+                and resources than you ask for. Two cards are always two
+                different systems, and two planets on a card are two different
+                planets.
+            </p>
+        </>
+    )
+}
 
 export const Finder: Component = () => {
     createEffect(() => {
@@ -806,7 +907,12 @@ export const Finder: Component = () => {
                 <b>DSP Seed Finder</b>
                 <nav>
                     <span class="on">Systems</span>
-                    <span title="Comes in the next step">Galaxy</span>
+                    <span
+                        tabindex="0"
+                        data-why="The galaxy view comes in a later step."
+                    >
+                        Galaxy
+                    </span>
                 </nav>
                 <label>
                     Stars
@@ -878,6 +984,7 @@ export const Finder: Component = () => {
                     </div>
                 </aside>
             </main>
+            <TipLayer />
         </>
     )
 }

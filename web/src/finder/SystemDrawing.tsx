@@ -1,14 +1,13 @@
 // A system card as a picture: the star on the left, wanted planets on orbits.
 // Planets that are only counted ("at least 4") show as faint outlines.
 import { Component, For, Show, createMemo } from "solid-js"
-import { StarKind, resourceInfo, starInfo } from "./game"
+import { StarKind, kindOf, resourceInfo, starInfo } from "./game"
 import {
     Card,
-    MAX_PLANETS,
     Slot,
     Spec,
     isGiant,
-    kindOf,
+    planetTotal,
     slotName,
     wantedKeys,
 } from "./model"
@@ -128,6 +127,8 @@ export const SystemDrawing: Component<{
     selected?: number | null
     onPick?: (id: number) => void
     onAdd?: () => void
+    /** Why there cannot be another planet, or null. */
+    whyNotAdd?: string | null
 }> = (props) => {
     // sx: middle of the star, lead: from there to the first orbit.
     const size = createMemo(() => {
@@ -155,7 +156,8 @@ export const SystemDrawing: Component<{
     const y = () => props.height * (props.large ? 0.46 : 0.5)
 
     const orbits = createMemo<Orbit[]>(() => {
-        const { slots, planets } = props.spec
+        const { slots } = props.spec
+        const planets = planetTotal(props.card, props.spec)
         const list: Orbit[] = slots
             .filter((s) => !s.moon)
             .map((s) => ({ slot: s, implied: false, moons: [], x: 0 }))
@@ -179,9 +181,6 @@ export const SystemDrawing: Component<{
         )
         return list.map((o, i) => ({ ...o, x: first + step * i }))
     })
-    const full = () =>
-        props.spec.slots.length >= MAX_PLANETS ||
-        orbits().reduce((n, o) => n + 1 + o.moons.length, 0) > MAX_PLANETS
     const addX = () => {
         const last = orbits().at(-1)
         return Math.min(
@@ -205,7 +204,7 @@ export const SystemDrawing: Component<{
     }
     const add = (e: Event) => {
         e.stopPropagation()
-        props.onAdd?.()
+        if (!props.whyNotAdd) props.onAdd?.()
     }
     const button = (label: string, act: (e: Event) => void) =>
         props.large
@@ -293,22 +292,23 @@ export const SystemDrawing: Component<{
         >
             <path
                 class="dr-axis"
-                d={`M${size().sx} ${y()}H${props.large ? (full() ? (orbits().at(-1)?.x ?? 0) + 60 : addX()) : props.width}`}
+                d={`M${size().sx} ${y()}H${props.large ? addX() : props.width}`}
             />
             <For each={orbits()}>
                 {(o) => <path class="dr-orbit" d={orbitPath(o.x)} />}
             </For>
             <g class="dr-star" transform={`translate(${size().sx} ${y()})`}>
                 <StarPicture
-                    stars={props.spec.stars}
+                    stars={props.card.start ? ["G"] : props.spec.stars}
                     r={size().star}
                     large={props.large}
                 />
             </g>
             <For each={orbits()}>
                 {(o) => {
-                    const r = radius(o.slot, o.implied)
-                    const ring = () => r + size().gap
+                    // Read each time: the planet may turn into a giant.
+                    const r = () => radius(o.slot, o.implied)
+                    const ring = () => r() + size().gap
                     return (
                         <g transform={`translate(${o.x} ${y()})`}>
                             <Show when={o.moons.length}>
@@ -321,8 +321,8 @@ export const SystemDrawing: Component<{
                                         class="dr-ghost"
                                         {...button("Describe this planet", add)}
                                     >
-                                        <circle r={r + 4} class="dr-hit" />
-                                        <circle r={r} class="dr-any" />
+                                        <circle r={r() + 4} class="dr-hit" />
+                                        <circle r={r()} class="dr-any" />
                                         <Show when={props.large}>
                                             <text
                                                 class="dr-note"
@@ -344,13 +344,16 @@ export const SystemDrawing: Component<{
                                         }}
                                         {...button(slotName(s()), pick(s()))}
                                     >
-                                        <circle r={r + 8} class="dr-hit" />
+                                        <circle r={r() + 8} class="dr-hit" />
                                         <Show when={props.large}>
-                                            <circle r={r + 7} class="dr-ring" />
+                                            <circle
+                                                r={r() + 7}
+                                                class="dr-ring"
+                                            />
                                         </Show>
                                         <PlanetPicture
                                             kinds={s().kinds}
-                                            r={r}
+                                            r={r()}
                                         />
                                         <Show when={props.large}>
                                             <Label
@@ -358,7 +361,7 @@ export const SystemDrawing: Component<{
                                                 r={
                                                     o.moons.length
                                                         ? ring() + 6
-                                                        : r
+                                                        : r()
                                                 }
                                             />
                                         </Show>
@@ -432,9 +435,12 @@ export const SystemDrawing: Component<{
                     )
                 }}
             </For>
-            <Show when={props.large && !full()}>
+            <Show when={props.large}>
                 <g
                     class="dr-add"
+                    aria-disabled={props.whyNotAdd ? "true" : undefined}
+                    data-why={props.whyNotAdd ?? undefined}
+                    data-tip={props.whyNotAdd ? "Add planet" : undefined}
                     transform={`translate(${addX()} ${y()})`}
                     {...button("Add a planet", add)}
                 >

@@ -1,5 +1,5 @@
-// What the game can generate: stars, planet types and where each resource occurs.
-// Planet data mirrors src/data/theme_proto.rs and can_have_vein in src/data/planet.rs.
+// Stars, resources and planet types of the game. Planet data mirrors
+// src/data/theme_proto.rs; what can occur where is in limits.ts.
 
 const iconUrls = import.meta.glob<string>("./icons/*.png", {
     eager: true,
@@ -121,10 +121,7 @@ interface Theme {
     id: number
     /** Colours for the picture: ground (or sea) and pattern. */
     look: [string, string]
-    /** Can it occur in the starting system? */
-    start: boolean
-    /** Only in the starting system. */
-    birthOnly?: boolean
+    /** Resources this type can have around an ordinary star. */
     has: ResourceKey[]
 }
 
@@ -133,185 +130,147 @@ const BASE: ResourceKey[] = ["Iron", "Copper", "Stone"]
 const theme = (
     id: number,
     look: [string, string],
-    start: boolean,
     has: ResourceKey[],
-): Theme => ({ id, look, start, has })
+): Theme => ({ id, look, has })
 
 const THEMES: Theme[] = [
-    {
-        ...theme(1, ["#4ba6ea", "#86cf5e"], true, [
+    theme(1, ["#4ba6ea", "#86cf5e"], [...BASE, "Coal", "Oil", W]),
+    theme(2, ["#f2884a", "#ffc68e"], ["GasHydrogen", "GasDeuterium"]),
+    theme(3, ["#eabf62", "#fff1c8"], ["GasHydrogen", "GasDeuterium"]),
+    theme(4, ["#5ccfdc", "#cdf5f8"], ["GasFireice", "GasHydrogen"]),
+    theme(5, ["#6b9cf2", "#c8dcfd"], ["GasFireice", "GasHydrogen"]),
+    theme(6, ["#f6ab4a", "#d9772c"], [...BASE, "Titanium", "Coal", "Diamond"]),
+    theme(
+        7,
+        ["#b79c8c", "#f7f8fc"],
+        [...BASE, "Silicium", "Titanium", "Coal", "Fireice", "Fractal"],
+    ),
+    theme(
+        8,
+        ["#34a65b", "#3fcac2"],
+        [...BASE, "Silicium", "Coal", "Oil", "Crysrub", "Bamboo", W],
+    ),
+    theme(
+        9,
+        ["#6d2d2a", "#ff8b2c"],
+        [...BASE, "Silicium", "Titanium", "Coal", "Diamond", "Fractal", "Grat"],
+    ),
+    theme(
+        10,
+        ["#daeffd", "#56ace8"],
+        [
             ...BASE,
+            "Silicium",
+            "Titanium",
+            "Coal",
+            "Fireice",
+            "Fractal",
+            "Grat",
+            W,
+        ],
+    ),
+    theme(
+        11,
+        ["#dcc49c", "#b59c75"],
+        [
+            ...BASE,
+            "Silicium",
+            "Titanium",
+            "Fireice",
+            "Diamond",
+            "Grat",
+            "Bamboo",
+        ],
+    ),
+    theme(
+        12,
+        ["#c9824b", "#f0ca8e"],
+        [...BASE, "Silicium", "Coal", "Diamond", "Fractal", "Grat"],
+    ),
+    theme(
+        13,
+        ["#6a6068", "#ebdd3a"],
+        [...BASE, "Silicium", "Titanium", "Coal", "Sulfur"],
+    ),
+    theme(
+        14,
+        ["#df5a3e", "#4ea0e2"],
+        [...BASE, "Coal", "Oil", "Diamond", "Crysrub", "Bamboo", W],
+    ),
+    theme(
+        15,
+        ["#a7db5d", "#77bf49"],
+        [
+            ...BASE,
+            "Silicium",
+            "Titanium",
             "Coal",
             "Oil",
             "Crysrub",
+            "Bamboo",
             W,
-        ]),
-        birthOnly: true,
-    },
-    theme(2, ["#f2884a", "#ffc68e"], true, ["GasHydrogen", "GasDeuterium"]),
-    theme(3, ["#eabf62", "#fff1c8"], true, ["GasHydrogen", "GasDeuterium"]),
-    theme(4, ["#5ccfdc", "#cdf5f8"], true, ["GasFireice", "GasHydrogen"]),
-    theme(5, ["#6b9cf2", "#c8dcfd"], true, ["GasFireice", "GasHydrogen"]),
-    theme(6, ["#f6ab4a", "#d9772c"], true, [
-        ...BASE,
-        "Titanium",
-        "Coal",
-        "Diamond",
-    ]),
-    theme(7, ["#b79c8c", "#f7f8fc"], true, [
-        ...BASE,
-        "Silicium",
-        "Titanium",
-        "Coal",
-        "Fireice",
-        "Fractal",
-    ]),
-    theme(8, ["#34a65b", "#3fcac2"], false, [
-        ...BASE,
-        "Silicium",
-        "Coal",
-        "Oil",
-        "Crysrub",
-        "Bamboo",
-        W,
-    ]),
-    theme(9, ["#6d2d2a", "#ff8b2c"], true, [
-        ...BASE,
-        "Silicium",
-        "Titanium",
-        "Coal",
-        "Diamond",
-        "Fractal",
-        "Grat",
-    ]),
-    theme(10, ["#daeffd", "#56ace8"], true, [
-        ...BASE,
-        "Silicium",
-        "Titanium",
-        "Coal",
-        "Fireice",
-        "Fractal",
-        "Grat",
-        W,
-    ]),
-    theme(11, ["#dcc49c", "#b59c75"], true, [
-        ...BASE,
-        "Silicium",
-        "Titanium",
-        "Fireice",
-        "Diamond",
-        "Grat",
-        "Bamboo",
-    ]),
-    theme(12, ["#c9824b", "#f0ca8e"], true, [
-        ...BASE,
-        "Silicium",
-        "Coal",
-        "Diamond",
-        "Fractal",
-        "Grat",
-    ]),
-    theme(13, ["#6a6068", "#ebdd3a"], false, [
-        ...BASE,
-        "Silicium",
-        "Titanium",
-        "Coal",
-        "Sulfur",
-    ]),
-    theme(14, ["#df5a3e", "#4ea0e2"], false, [
-        ...BASE,
-        "Coal",
-        "Oil",
-        "Diamond",
-        "Crysrub",
-        "Bamboo",
-        W,
-    ]),
-    theme(15, ["#a7db5d", "#77bf49"], false, [
-        ...BASE,
-        "Silicium",
-        "Titanium",
-        "Coal",
-        "Oil",
-        "Crysrub",
-        "Bamboo",
-        W,
-    ]),
-    theme(16, ["#3a84e0", "#f6d77a"], false, ["Coal", "Oil", "Bamboo", W]),
-    theme(17, ["#3c3e4a", "#f6f2e7"], true, [
-        ...BASE,
-        "Silicium",
-        "Titanium",
-        "Coal",
-        "Diamond",
-        "Grat",
-    ]),
-    theme(18, ["#58b3ee", "#f79cc3"], false, [
-        ...BASE,
-        "Silicium",
-        "Coal",
-        "Oil",
-        "Crysrub",
-        "Bamboo",
-        W,
-    ]),
-    // Desert types may fill in for used-up ones, so 19 and 23 can start too.
-    theme(19, ["#d8a283", "#9b6a52"], true, [
-        ...BASE,
-        "Silicium",
-        "Titanium",
-        "Coal",
-        "Diamond",
-        "Fractal",
-        "Grat",
-    ]),
-    theme(20, ["#f4e8ed", "#d8355a"], true, [
-        ...BASE,
-        "Silicium",
-        "Titanium",
-        "Coal",
-        "Fireice",
-        "Diamond",
-        "Grat",
-    ]),
-    theme(21, ["#e98ea7", "#ffd6e1"], false, ["GasHydrogen", "GasDeuterium"]),
-    theme(22, ["#ecc54d", "#86bd43"], false, [
-        ...BASE,
-        "Silicium",
-        "Titanium",
-        "Coal",
-        "Oil",
-        "Crysrub",
-        "Bamboo",
-        W,
-    ]),
-    theme(23, ["#4d3b53", "#ff9c3a"], true, [
-        "Iron",
-        "Copper",
-        "Titanium",
-        "Coal",
-        "Crysrub",
-        "Grat",
-    ]),
-    theme(24, ["#a8bbf3", "#f7f9ff"], true, [
-        ...BASE,
-        "Silicium",
-        "Titanium",
-        "Coal",
-        "Fireice",
-        "Diamond",
-        "Grat",
-    ]),
-    theme(25, ["#45b08e", "#a87ce2"], false, [
-        ...BASE,
-        "Silicium",
-        "Titanium",
-        "Coal",
-        "Oil",
-        "Fractal",
-        "Crysrub",
-        "Bamboo",
-    ]),
+        ],
+    ),
+    theme(16, ["#3a84e0", "#f6d77a"], ["Coal", "Oil", "Bamboo", W]),
+    theme(
+        17,
+        ["#3c3e4a", "#f6f2e7"],
+        [...BASE, "Silicium", "Titanium", "Coal", "Diamond", "Grat"],
+    ),
+    theme(
+        18,
+        ["#58b3ee", "#f79cc3"],
+        [...BASE, "Silicium", "Coal", "Oil", "Crysrub", "Bamboo", W],
+    ),
+    theme(
+        19,
+        ["#d8a283", "#9b6a52"],
+        [...BASE, "Silicium", "Titanium", "Coal", "Diamond", "Fractal", "Grat"],
+    ),
+    theme(
+        20,
+        ["#f4e8ed", "#d8355a"],
+        [...BASE, "Silicium", "Titanium", "Coal", "Fireice", "Diamond", "Grat"],
+    ),
+    theme(21, ["#e98ea7", "#ffd6e1"], ["GasHydrogen", "GasDeuterium"]),
+    theme(
+        22,
+        ["#ecc54d", "#86bd43"],
+        [
+            ...BASE,
+            "Silicium",
+            "Titanium",
+            "Coal",
+            "Oil",
+            "Crysrub",
+            "Bamboo",
+            W,
+        ],
+    ),
+    theme(
+        23,
+        ["#4d3b53", "#ff9c3a"],
+        ["Iron", "Copper", "Titanium", "Coal", "Crysrub", "Grat"],
+    ),
+    theme(
+        24,
+        ["#a8bbf3", "#f7f9ff"],
+        [...BASE, "Silicium", "Titanium", "Coal", "Fireice", "Diamond", "Grat"],
+    ),
+    theme(
+        25,
+        ["#45b08e", "#a87ce2"],
+        [
+            ...BASE,
+            "Silicium",
+            "Titanium",
+            "Coal",
+            "Oil",
+            "Fractal",
+            "Crysrub",
+            "Bamboo",
+        ],
+    ),
 ]
 export const themeInfo = (id: number) => THEMES.find((t) => t.id === id)!
 
@@ -320,7 +279,6 @@ export interface PlanetKind {
     name: string
     themes: number[]
     giant: boolean
-    birthOnly: boolean
 }
 export const PLANET_GROUPS: { name: string; kinds: PlanetKind[] }[] = [
     {
@@ -371,44 +329,8 @@ export const PLANET_GROUPS: { name: string; kinds: PlanetKind[] }[] = [
         name: name as string,
         themes: themes as number[],
         giant: g.name === "Giants",
-        birthOnly: themes[0] === 1,
     })),
 }))
 export const PLANET_KINDS = PLANET_GROUPS.flatMap((g) => g.kinds)
-
-/** Resources a star adds to its rocky planets, on top of the planet type. */
-const STAR_EXTRA: Partial<Record<StarKind, ResourceKey[]>> = {
-    neutronStar: ["Mag"],
-    blackHole: ["Mag"],
-    whiteDwarf: ["Diamond", "Fractal", "Grat"],
-}
-
-/** Planet types that can occur, given the system. */
-export function possibleKinds(start: boolean): PlanetKind[] {
-    return PLANET_KINDS.filter((k) =>
-        k.themes.some((id) => {
-            const t = themeInfo(id)
-            return start ? t.start : !t.birthOnly
-        }),
-    )
-}
-
-/** Resources that can occur on any of these planet types (none = any type). */
-export function possibleResources(
-    kinds: PlanetKind[],
-    stars: StarKind[],
-    start: boolean,
-): Set<ResourceKey> {
-    const from = kinds.length ? kinds : possibleKinds(start)
-    const out = new Set<ResourceKey>()
-    for (const k of from)
-        for (const id of k.themes) for (const r of themeInfo(id).has) out.add(r)
-    if (!start && from.some((k) => !k.giant)) {
-        const kindsOfStar = stars.length
-            ? stars
-            : (Object.keys(STAR_EXTRA) as StarKind[])
-        for (const s of kindsOfStar)
-            for (const r of STAR_EXTRA[s] ?? []) out.add(r)
-    }
-    return out
-}
+export const kindOf = (name: string): PlanetKind =>
+    PLANET_KINDS.find((k) => k.name === name)!

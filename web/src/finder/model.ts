@@ -1,16 +1,16 @@
 // System cards: what the user asks a seed to contain.
+import { batch } from "solid-js"
 import { createStore, produce, unwrap } from "solid-js/store"
 import {
-    PLANET_KINDS,
-    PlanetKind,
     RESOURCES,
     ResourceKey,
     StarKind,
-    possibleKinds,
-    possibleResources,
+    kindOf,
     resourceInfo,
     starInfo,
 } from "./game"
+import { Scene, needOf } from "./limits"
+import { listAnd, listOr, lower, plural, upper, withArticle } from "./words"
 
 /** Wanted resources; the value is the least amount, 0 = any amount will do. */
 export type Wanted = Partial<Record<ResourceKey, number>>
@@ -67,6 +67,8 @@ export interface FinderState {
 
 /** The ruler ends here; the far right end means no limit. */
 export const FAR = 50
+/** Stars are at least 2 light years apart, so nothing is closer than this. */
+export const NEAR = 3
 export const MAX_PLANETS = 6
 
 let nextId = 1
@@ -115,7 +117,7 @@ const example = (): Card[] => [
         wanted: { Diamond: 0, Fractal: 0 },
         slots: [
             slot({ kinds: ["Gas giant"] }),
-            slot({ kinds: ["Lava", "Gobi"], wanted: { Titanium: 0 } }),
+            slot({ kinds: ["Lava", "Halitum"], wanted: { Titanium: 0 } }),
         ],
     }),
     card({
@@ -125,6 +127,17 @@ const example = (): Card[] => [
     }),
 ]
 
+/** Older saved cards could ask for things that are now fixed. */
+function tidy(c: Card, v: Spec) {
+    if (c.start) {
+        // Always a G star with 4 planets.
+        v.stars = []
+        v.planets = 0
+        v.exactPlanets = false
+    }
+    if (v.maxDist !== null) v.maxDist = Math.max(v.maxDist, NEAR)
+}
+
 const STORAGE_KEY = "dsp-seed-finder-cards"
 
 function load(): FinderState {
@@ -132,6 +145,7 @@ function load(): FinderState {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null")
         if (saved?.version === 1) {
             const s = saved.state as FinderState
+            for (const c of s.cards) for (const v of c.variants) tidy(c, v)
             const ids = s.cards.flatMap((c) => [
                 c.id,
                 ...c.variants.flatMap((v) => v.slots.map((p) => p.id)),
@@ -172,12 +186,25 @@ export const currentCard = () => state.cards.find((c) => c.id === state.card)
 export const currentSpec = () => currentCard()?.variants[state.variant]
 export const currentSlot = () =>
     currentSpec()?.slots.find((s) => s.id === state.slot)
-export const kindOf = (name: string): PlanetKind =>
-    PLANET_KINDS.find((k) => k.name === name)!
 export const isGiant = (s: Slot) =>
     s.kinds.length > 0 && s.kinds.every((k) => kindOf(k).giant)
 export const wantedKeys = (w: Wanted) =>
     RESOURCES.filter((r) => w[r.key] !== undefined).map((r) => r.key)
+
+/** The card and what the other cards leave for it. With `earlier`, only the
+ *  cards above it count: then the lower of two rivals is the wrong one. */
+export function sceneOf(card: Card, earlier = false): Scene {
+    const i = state.cards.findIndex((c) => c.id === card.id)
+    return {
+        card,
+        others: state.cards
+            .filter((c, j) => c.id !== card.id && (!earlier || j < i))
+            .map(needOf),
+        starCount: state.starCount,
+    }
+}
+/** Planets the system has or must have; the starting system always has 4. */
+export const planetTotal = (c: Card, v: Spec) => (c.start ? 4 : v.planets)
 
 // ---------- editing ----------
 
@@ -206,9 +233,12 @@ export function addCard(s: Partial<Spec>, start = false) {
 export function removeCard(id: number) {
     const i = state.cards.findIndex((c) => c.id === id)
     const next = state.cards[i + 1] ?? state.cards[i - 1]
-    setState("cards", (cards) => cards.filter((c) => c.id !== id))
-    if (state.card === id)
-        setState({ card: next?.id ?? null, variant: 0, slot: null })
+    // Together: nothing may look at the card once it is gone.
+    batch(() => {
+        if (state.card === id)
+            setState({ card: next?.id ?? null, variant: 0, slot: null })
+        setState("cards", (cards) => cards.filter((c) => c.id !== id))
+    })
 }
 export function copyCard(id: number) {
     const source = state.cards.find((c) => c.id === id)!
@@ -221,6 +251,14 @@ export function copyCard(id: number) {
 export const clearCards = () =>
     setState({ cards: [], card: null, variant: 0, slot: null })
 
+export const newSlot = (s: Partial<Slot> = {}) => slot(s)
+/** The card with one more planet. */
+export const withSlot = (v: Spec, s: Slot): Spec => ({
+    ...v,
+    slots: [...v.slots, s],
+    planets: v.planets && Math.max(v.planets, v.slots.length + 1),
+})
+
 export const setCount = (n: number) => editCard((c) => (c.count = n))
 
 export function addVariant() {
@@ -230,17 +268,15 @@ export function addVariant() {
     setState({ variant: currentCard()!.variants.length - 1, slot: null })
 }
 export function removeVariant(i: number) {
-    editCard((c) => c.variants.splice(i, 1))
-    setState({ variant: 0, slot: null })
+    batch(() => {
+        editCard((c) => c.variants.splice(i, 1))
+        setState({ variant: 0, slot: null })
+    })
 }
 
 export function addSlot(s: Partial<Slot> = {}) {
-    if (currentSpec()!.slots.length >= MAX_PLANETS) return
     const p = slot(s)
-    editSpec((v) => {
-        v.slots.push(p)
-        if (v.planets && v.planets < v.slots.length) v.planets = v.slots.length
-    })
+    editSpec((v) => Object.assign(v, withSlot(v, p)))
     setState("slot", p.id)
 }
 export function removeSlot(id: number) {
@@ -254,67 +290,6 @@ export const toggle = <T>(list: T[], item: T): T[] =>
 export function toggleWanted(w: Wanted, key: ResourceKey) {
     if (w[key] === undefined) w[key] = 0
     else delete w[key]
-}
-
-// ---------- what cannot happen in the game ----------
-
-const listOr = (names: string[]) =>
-    names.length < 2
-        ? (names[0] ?? "")
-        : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`
-const listAnd = (names: string[]) =>
-    names.length < 2
-        ? (names[0] ?? "")
-        : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
-/** "Neutron star" inside a sentence; "O star" keeps its letter. */
-const lower = (name: string) =>
-    name[1] === " " ? name : name[0]!.toLowerCase() + name.slice(1)
-
-/** Resources that can be on this planet; null slot = anywhere in the system. */
-export function allowedResources(
-    c: Card,
-    v: Spec,
-    s: Slot | null,
-): Set<ResourceKey> {
-    return possibleResources(s ? s.kinds.map(kindOf) : [], v.stars, c.start)
-}
-
-/** Reasons why no seed can ever satisfy this variant. */
-export function problems(c: Card, v: Spec): string[] {
-    const out: string[] = []
-    const kinds = possibleKinds(c.start)
-    const all = allowedResources(c, v, null)
-    const starText = v.stars.length
-        ? listOr(v.stars.map((s) => lower(starInfo(s).name)))
-        : ""
-    for (const key of wantedKeys(v.wanted))
-        if (!all.has(key))
-            out.push(
-                key === "Mag"
-                    ? "Unipolar magnets exist only around neutron stars and black holes."
-                    : `${resourceInfo(key).name} never occurs in the starting system.`,
-            )
-    for (const s of v.slots) {
-        const name = slotName(s)
-        const possible = s.kinds.filter((k) => kinds.some((x) => x.name === k))
-        if (s.kinds.length && !possible.length)
-            out.push(
-                c.start
-                    ? `${name} never occurs in the starting system.`
-                    : `${name} occurs only in the starting system.`,
-            )
-        else {
-            const here = allowedResources(c, v, s)
-            for (const key of wantedKeys(s.wanted))
-                if (!here.has(key))
-                    out.push(
-                        `${resourceInfo(key).name} never occurs on ${s.kinds.length ? name : "a planet"}${key === "Mag" && starText ? ` around ${starText}` : ""}.`,
-                    )
-            if (s.moon && isGiant(s))
-                out.push(`${name} cannot orbit another giant.`)
-        }
-    }
-    return [...new Set(out)]
 }
 
 // ---------- in words ----------
@@ -373,9 +348,6 @@ const wantedText = (w: Wanted) =>
         }),
     )
 
-const withArticle = (s: string) =>
-    `${/^[aeio]/i.test(s) || /^[FM] /.test(s) ? "an" : "a"} ${s}`
-
 function slotText(s: Slot): string {
     const noun = !s.kinds.length
         ? "planet"
@@ -389,11 +361,7 @@ function slotText(s: Slot): string {
 export function sentence(c: Card, v: Spec): string {
     const parts: string[] = []
     if (c.start) {
-        parts.push(
-            v.stars.length
-                ? `The starting system around ${withArticle(lower(starName(v)))}`
-                : "The starting system",
-        )
+        parts.push("The starting system")
     } else {
         const what = v.stars.length
             ? c.count > 1
@@ -405,7 +373,7 @@ export function sentence(c: Card, v: Spec): string {
         const head =
             c.count > 1 ? `${c.count} different systems: ${what}` : what
         parts.push(
-            `${head[0]!.toUpperCase()}${head.slice(1)} ${
+            `${upper(head)} ${
                 v.maxDist === null
                     ? v.minDist
                         ? `more than ${v.minDist} ly from the start`
@@ -422,24 +390,25 @@ export function sentence(c: Card, v: Spec): string {
     const planets = v.planets || (v.slots.some(isPlain) ? v.slots.length : 0)
     if (planets)
         parts.push(
-            `${v.exactPlanets ? "exactly" : "at least"} ${planets} planet${planets > 1 ? "s" : ""}`,
+            `${v.exactPlanets ? "exactly" : "at least"} ${plural(planets, "planet")}`,
         )
     const w = wantedText(v.wanted)
     if (w) parts.push(`${w} somewhere in it`)
-    for (const s of v.slots) if (!isPlain(s)) parts.push(slotText(s))
+    const planetTexts = v.slots.filter((s) => !isPlain(s)).map(slotText)
+    for (const text of new Set(planetTexts)) {
+        const n = planetTexts.filter((t) => t === text).length
+        parts.push(n > 1 ? `${text} (${n}×)` : text)
+    }
     const m = v.more
     if (m.luminosity) parts.push(`luminosity of at least ${m.luminosity}`)
     if (m.dyson) parts.push(`room for a Dyson sphere of ${m.dyson} AU`)
     if (m.inDyson)
-        parts.push(
-            `${m.inDyson} planet${m.inDyson > 1 ? "s" : ""} inside the Dyson sphere`,
-        )
-    if (m.tidal)
-        parts.push(`${m.tidal} tidally locked planet${m.tidal > 1 ? "s" : ""}`)
+        parts.push(`${plural(m.inDyson, "planet")} inside the Dyson sphere`)
+    if (m.tidal) parts.push(`${plural(m.tidal, "tidally locked planet")}`)
     if (m.hives !== null)
         parts.push(
             m.hives
-                ? `at most ${m.hives} Dark Fog hive${m.hives > 1 ? "s" : ""}`
+                ? `at most ${plural(m.hives, "Dark Fog hive")}`
                 : "no Dark Fog hives",
         )
     return `${parts.join("; ")}.`

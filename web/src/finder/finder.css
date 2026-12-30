@@ -67,8 +67,28 @@ button {
         background-color 0.15s var(--ease),
         opacity 0.15s var(--ease);
 }
-button:disabled {
-    cursor: default;
+/* Locked, but still there to say why. */
+[aria-disabled="true"],
+[data-why] {
+    cursor: help;
+}
+.tip {
+    position: fixed;
+    z-index: 20;
+    max-width: 300px;
+    padding: 9px 13px 10px;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--ink2);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    box-shadow: 4px 4px 0 #000;
+    pointer-events: none;
+}
+.tip b {
+    display: block;
+    font-weight: 600;
+    color: var(--ink);
 }
 img,
 svg {
@@ -353,6 +373,17 @@ svg {
 .dr-add:is(:hover, :focus-visible) circle {
     fill: rgb(232 135 95 / 0.2);
 }
+.dr.large .dr-add[aria-disabled="true"] {
+    cursor: help;
+    opacity: 0.5;
+}
+.dr-add[aria-disabled="true"] :is(circle, path) {
+    fill: rgb(18 18 18 / 0.6);
+    stroke: var(--ink3);
+}
+.dr-add[aria-disabled="true"] .dr-name {
+    fill: var(--ink3);
+}
 
 /* ---------- left: cards ---------- */
 .cds {
@@ -442,8 +473,13 @@ svg {
     padding: 0 14px;
     text-align: left;
 }
-.mn-list button:hover {
+.mn-list button:hover:not([aria-disabled="true"]) {
     background: var(--tint);
+}
+.mn-list button[aria-disabled="true"] > *,
+.mn-list button[aria-disabled="true"] {
+    color: var(--ink3);
+    opacity: 0.6;
 }
 .mn-list .home {
     width: 14px;
@@ -470,6 +506,11 @@ svg {
 .fx-add:hover {
     background: rgb(232 135 95 / 0.12);
     border-color: var(--hot);
+}
+.fx-add[aria-disabled="true"] {
+    color: var(--ink3);
+    background: none;
+    border-color: var(--hair);
 }
 .fx-go {
     flex: none;
@@ -506,10 +547,10 @@ svg {
     font-size: 12px;
     color: var(--ink2);
 }
-.hot:disabled {
+.hot[aria-disabled="true"] {
     border-bottom-color: transparent;
 }
-.hot:disabled b {
+.hot[aria-disabled="true"] b {
     color: var(--ink3);
 }
 
@@ -544,6 +585,9 @@ svg {
     gap: 4px 18px;
     font-size: 13px;
     color: var(--ink2);
+}
+.ed-or [aria-disabled="true"] {
+    opacity: 0.5;
 }
 .ed-or .on {
     color: var(--ink);
@@ -599,14 +643,21 @@ svg {
 .sp-g:last-child:not(:first-child) .sp-s {
     width: 78px;
 }
-.sp-s:hover {
+.sp-s:hover:not([aria-disabled="true"]) {
     background: var(--hover);
+}
+.sp-s[aria-disabled="true"] {
+    opacity: 0.3;
 }
 .sp-s.on {
     color: var(--ink);
     font-weight: 600;
     background: var(--tint);
     box-shadow: inset 0 -2px var(--ink);
+}
+.sp-s.on[data-why],
+.pk-g button.on[data-why] {
+    box-shadow: inset 0 -2px var(--warn);
 }
 
 .rl {
@@ -709,7 +760,7 @@ svg {
     text-align: left;
     color: var(--ink2);
 }
-.rp-item > button:hover:enabled {
+.rp-item > button:hover:not([aria-disabled="true"]) {
     background: var(--hover);
 }
 .rp-item img {
@@ -730,13 +781,13 @@ svg {
     font-weight: 600;
 }
 .rp-item.on img,
-.rp-item > button:hover:enabled img {
+.rp-item > button:hover:not([aria-disabled="true"]) img {
     opacity: 1;
 }
-.rp-item.never:not(.on) {
-    opacity: 0.28;
+.rp-item > button[aria-disabled="true"] {
+    opacity: 0.3;
 }
-.rp-item.never.on {
+.rp-item.on:has([data-why]) {
     box-shadow: inset 0 -2px var(--warn);
 }
 .fx-amount {
@@ -768,17 +819,25 @@ svg {
 }
 /* Planet panel: icons only, chosen ones listed below with amounts. */
 .rp.compact .rp-items {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 1px;
+}
+.rp.compact .rp-group {
+    grid-template-columns: 46px minmax(0, 1fr);
 }
 .rp.compact .rp-item {
     min-height: 0;
 }
 .rp.compact .rp-item > button {
-    width: 34px;
+    justify-content: center;
     height: 34px;
-    padding: 4px;
+    padding: 2px;
+}
+.rp.compact .rp-item img {
+    width: 100%;
+    max-width: 26px;
+    height: auto;
 }
 .rp.compact .rp-item > button span {
     display: none;
@@ -832,7 +891,7 @@ svg {
 .pc button.num {
     font-size: 18px;
 }
-.pc button:hover:enabled {
+.pc button:hover:not([aria-disabled="true"]) {
     background: var(--hover);
 }
 .pc button.on {
@@ -843,7 +902,7 @@ svg {
 .pc button:not(.num).on {
     font-weight: 600;
 }
-.pc button:disabled {
+.pc button[aria-disabled="true"] {
     opacity: 0.35;
 }
 .more {
@@ -894,10 +953,10 @@ svg {
     border: 1px solid var(--hair);
     line-height: 1;
 }
-.st button:hover:enabled {
+.st button:hover:not([aria-disabled="true"]) {
     border-color: var(--ink2);
 }
-.st button:disabled {
+.st button[aria-disabled="true"] {
     opacity: 0.35;
 }
 .fx-empty {
@@ -954,7 +1013,7 @@ svg {
     line-height: 13px;
     color: var(--ink2);
 }
-.pk-g button:hover:enabled {
+.pk-g button:hover:not([aria-disabled="true"]) {
     background: var(--hover);
 }
 .pk-g button.on {
@@ -963,7 +1022,7 @@ svg {
     background: var(--tint);
     box-shadow: inset 0 -2px var(--ink);
 }
-.pk-g button:disabled {
+.pk-g button[aria-disabled="true"] {
     opacity: 0.28;
 }
 .tg {
@@ -981,8 +1040,12 @@ svg {
 .tg button.on {
     color: var(--ink);
 }
-.tg button:disabled {
+.tg button[aria-disabled="true"] {
     opacity: 0.35;
+}
+.tg button.on[data-why] i {
+    background: var(--warn);
+    border-color: var(--warn);
 }
 .tg small,
 .pls small {
