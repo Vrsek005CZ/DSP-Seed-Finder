@@ -211,6 +211,22 @@ export const moonsOf = (v: Spec, giant: number) =>
 export const wantedKeys = (w: Wanted) =>
     RESOURCES.filter((r) => w[r.key] !== undefined).map((r) => r.key)
 
+/** A resource the system has because planets on the card must have it. */
+export interface Given {
+    /** All of them together have at least this much. */
+    least: number
+    planets: Slot[]
+}
+export function givenBy(v: Spec, key: ResourceKey): Given | null {
+    const planets = v.slots.filter((s) => s.wanted[key] !== undefined)
+    return planets.length
+        ? {
+              least: planets.reduce((sum, s) => sum + s.wanted[key]!, 0),
+              planets,
+          }
+        : null
+}
+
 /** The card and what the other cards leave for it. With `earlier`, only the
  *  cards above it count: then the lower of two rivals is the wrong one. */
 export function sceneOf(card: Card, earlier = false): Scene {
@@ -500,7 +516,11 @@ export function sentence(c: Card, v: Spec): string {
         parts.push(
             `${v.exactPlanets ? "exactly" : "at least"} ${plural(planets, "planet")}`,
         )
-    const w = wantedText(v.wanted)
+    // What the planets bring anyway is said with the planets.
+    const extra = Object.entries(v.wanted).filter(
+        ([k, n]) => n > (givenBy(v, k as ResourceKey)?.least ?? -1),
+    )
+    const w = wantedText(Object.fromEntries(extra))
     if (w) parts.push(`${w} somewhere in it`)
     parts.push(
         ...eachOnce(own.filter((s) => !isPlain(s)).map((s) => slotText(v, s))),

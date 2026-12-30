@@ -47,6 +47,7 @@ import {
     editSlot,
     editSpec,
     giantsOf,
+    givenBy,
     isGiant,
     moonsOf,
     nameOn,
@@ -83,7 +84,7 @@ import {
 } from "./controls"
 import { PlanetPicture, StarPicture, SystemDrawing } from "./SystemDrawing"
 import { TipLayer } from "./Tip"
-import { plural } from "./words"
+import { listAnd, lower, plural } from "./words"
 
 // ---------- what can be chosen ----------
 
@@ -575,6 +576,16 @@ const Editor: Component<{ card: Card; spec: Spec }> = (props) => {
     const wrong = createMemo(() =>
         problems(sceneOf(props.card, true), props.spec),
     )
+    /** Resources the system must have because its planets must. */
+    const given = (key: ResourceKey) => {
+        const g = givenBy(props.spec, key)
+        return (
+            g && {
+                ...g,
+                from: `Already asked for on ${listAnd([...new Set(g.planets.map((s) => nameOn(props.spec, s)))].map((n) => (/^Any /.test(n) ? lower(n) : n)))}`,
+            }
+        )
+    }
     return (
         <div class="fx-scroll ed">
             <div class="ed-top">
@@ -691,6 +702,7 @@ const Editor: Component<{ card: Card; spec: Spec }> = (props) => {
             <ResourcePicker
                 wanted={props.spec.wanted}
                 why={why.resource}
+                given={given}
                 edit={(fn) => editSpec((v) => fn(v.wanted))}
             />
 

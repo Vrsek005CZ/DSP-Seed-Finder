@@ -808,6 +808,10 @@ svg {
     font: 400 12px var(--font);
     color: var(--ink3);
 }
+.fx-amount.given::placeholder {
+    font: 400 14px var(--font-num);
+    color: var(--ink2);
+}
 .fx-amount:focus {
     outline: none;
     border-bottom: 1px solid var(--ink);

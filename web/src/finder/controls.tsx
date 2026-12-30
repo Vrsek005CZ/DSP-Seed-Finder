@@ -14,6 +14,7 @@ import {
 import { RESOURCES, ResourceInfo, ResourceKey, resourceInfo } from "./game"
 import {
     FAR,
+    Given,
     NEAR,
     Wanted,
     formatAmount,
@@ -74,10 +75,14 @@ export const Btn: Component<
 export const AmountInput: Component<{
     resource: ResourceInfo
     value: number
+    /** The planets on the card already have this much. */
+    given?: number
     onChange: (n: number) => void
 }> = (props) => {
     const shown = () =>
-        props.value ? formatAmount(props.value, props.resource.unit) : ""
+        props.value > (props.given ?? 0)
+            ? formatAmount(props.value, props.resource.unit)
+            : ""
     const [bad, setBad] = createSignal(false)
     const commit = (el: HTMLInputElement) => {
         const n = el.value.trim() ? parseAmount(el.value) : 0
@@ -89,9 +94,13 @@ export const AmountInput: Component<{
     return (
         <input
             class="fx-amount num"
-            classList={{ bad: bad() }}
+            classList={{ bad: bad(), given: !!props.given }}
             value={shown()}
-            placeholder="any amount"
+            placeholder={
+                props.given
+                    ? `≥ ${formatAmount(props.given, props.resource.unit)}`
+                    : "any amount"
+            }
             title={
                 props.resource.unit === "/s"
                     ? "At least this much per second, for example 2.5"
@@ -117,12 +126,26 @@ export const ResourcePicker: Component<{
     wanted: Wanted
     /** Why the resource cannot occur here, or null. */
     why: (key: ResourceKey) => string | null
+    /** What the planets on the card bring to the system. */
+    given?: (key: ResourceKey) => (Given & { from: string }) | null
     compact?: boolean
     edit: (fn: (w: Wanted) => void) => void
 }> = (props) => {
-    const on = (key: ResourceKey) => props.wanted[key] !== undefined
+    const given = (key: ResourceKey) => props.given?.(key) ?? null
+    const on = (key: ResourceKey) =>
+        props.wanted[key] !== undefined || given(key) !== null
     const setAmount = (key: ResourceKey, n: number) =>
-        props.edit((w) => (w[key] = n))
+        props.edit((w) => {
+            const have = given(key)
+            // Not more than the planets have: nothing to ask for.
+            if (have && n <= have.least) delete w[key]
+            else w[key] = n
+        })
+    const click = (key: ResourceKey) => {
+        // It stays on for the planets; only an amount of its own can go.
+        if (given(key) && props.wanted[key] === undefined) return
+        props.edit((w) => toggleWanted(w, key))
+    }
     return (
         <div class="rp" classList={{ compact: props.compact }}>
             <For each={GROUPS}>
@@ -147,14 +170,10 @@ export const ResourcePicker: Component<{
                                             tip={
                                                 props.compact
                                                     ? r.name
-                                                    : undefined
+                                                    : given(r.key)?.from
                                             }
                                             aria-label={r.name}
-                                            onClick={() =>
-                                                props.edit((w) =>
-                                                    toggleWanted(w, r.key),
-                                                )
-                                            }
+                                            onClick={() => click(r.key)}
                                         >
                                             <img src={r.icon} alt="" />
                                             <span>{r.name}</span>
@@ -168,7 +187,8 @@ export const ResourcePicker: Component<{
                                         >
                                             <AmountInput
                                                 resource={r}
-                                                value={props.wanted[r.key]!}
+                                                value={props.wanted[r.key] ?? 0}
+                                                given={given(r.key)?.least}
                                                 onChange={(n) =>
                                                     setAmount(r.key, n)
                                                 }
