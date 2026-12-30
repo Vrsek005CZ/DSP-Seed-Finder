@@ -43,7 +43,7 @@ export const Btn: Component<
         on?: boolean
         /** Heading of the explanation. */
         name?: string
-        /** Name shown on hover even when nothing is wrong. */
+        /** Shown on hover when nothing is wrong. */
         tip?: string
         onClick: () => void
     }
@@ -64,7 +64,7 @@ export const Btn: Component<
             aria-pressed={rest.role ? undefined : own.on}
             aria-disabled={locked() ? "true" : undefined}
             data-why={why()}
-            data-tip={own.tip ?? (why() && own.name)}
+            data-tip={why() ? (own.name ?? own.tip) : own.tip}
             onClick={() => !locked() && own.onClick()}
         />
     )

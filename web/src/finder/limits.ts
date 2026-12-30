@@ -37,7 +37,7 @@ interface Limits {
     /** Fewest and most planets. */
     planets: [number, number]
     giants: number
-    /** Planets orbiting giants. */
+    /** Moons of a single giant. */
     moons: number
     /** Planets inside the largest Dyson sphere. */
     inside: number
@@ -136,6 +136,8 @@ const LIMITS: Record<Place, Limits> = {
     ),
 }
 const ALL_STARS = STARS.map((s) => s.kind)
+/** Here, when there are 4 planets or more, the first one is never a giant. */
+const FIRST_ROCKY: Place[] = ["F", "G", "K", "M"]
 
 /** Only the four inner orbits can be tidally locked. In the starting system
  *  two of the four planets are the home planet and its giant. */
@@ -249,8 +251,18 @@ const plus = (extra: number[], list: number[]) => [
 const meets = (a: number[], b: number[]) => a.some((x) => b.includes(x))
 const wantedOf = (w: Spec["wanted"]) => Object.keys(w) as ResourceKey[]
 
+/** "Lava or Sulfuria", "a planet with sulfuric acid" */
+const slotText = (s: Slot) =>
+    s.kinds.length
+        ? listOr(s.kinds.map(kindText))
+        : `a planet with ${listAnd(wantedOf(s.wanted).map(resourceText))}`
+
 /** Types the planet can still be, and what stands in its way. */
-function checkSlot(s: Slot, at: Place): { types: number[]; bad: Trouble[] } {
+function checkSlot(
+    s: Slot,
+    at: Place,
+    hasMoons: boolean,
+): { types: number[]; bad: Trouble[] } {
     const L = LIMITS[at]
     const bad: Trouble[] = []
     const add = (what: string, say: Trouble["say"], asks?: string) =>
@@ -308,6 +320,16 @@ function checkSlot(s: Slot, at: Place): { types: number[]; bad: Trouble[] } {
             })
     }
 
+    if (hasMoons) {
+        if (!types.some(isGiantType))
+            add(
+                "host",
+                () =>
+                    "Only giant planets have moons, and this one has some on this card.",
+            )
+        types = types.filter(isGiantType)
+    }
+
     const subject = s.kinds.length
         ? upper(names)
         : wanted.length
@@ -319,13 +341,14 @@ function checkSlot(s: Slot, at: Place): { types: number[]; bad: Trouble[] } {
         s.kinds.length
             ? `Giant planets ${what}.`
             : `Only a giant planet has ${listAnd(wanted.map(resourceText))}, and giant planets ${what}.`
-    if (s.moon && s.tidal)
+    const moon = s.around !== null
+    if (moon && s.tidal)
         add(
             "moon+lock",
             () =>
                 "A planet that orbits a giant planet is never tidally locked.",
         )
-    else if (s.moon) {
+    else if (moon) {
         if (!L.giants)
             add(
                 "moon",
@@ -371,34 +394,50 @@ function allDifferent(sets: number[][]): boolean {
     return sets.every((_, i) => place(i, new Set()))
 }
 
-/** Planets that must exist besides the described ones: a moon needs a giant
- *  and every giant has at least one moon. */
-function impliedPlanets(slots: Slot[], sets: number[][], at: Place): number {
-    let giants = sets.filter((t) => t.every(isGiantType)).length
-    let moons = slots.filter((s) => s.moon).length
-    const open = slots
-        .map((s, i) => ({ s, types: sets[i]! }))
-        .filter(({ s, types }) => !s.moon && !types.every(isGiantType))
-    let canBeMoon = open.filter(
-        ({ s, types }) => !s.tidal && meets(types, LIMITS[at].moon),
+/**
+ * The smallest system with everything that is described: every giant has at
+ * least one moon and some types occur only as moons. `rest` = planets that
+ * are neither giants nor moons in it.
+ */
+function smallest(
+    slots: Slot[],
+    sets: number[][],
+    at: Place,
+): { planets: number; rest: number } {
+    const L = LIMITS[at]
+    const all = slots.map((s, i) => ({ s, types: sets[i]! }))
+    const giants = all.filter(({ types }) => types.every(isGiantType))
+    const free = all.filter(
+        ({ s, types }) => s.around === null && !types.every(isGiantType),
+    )
+    const moonOnly = free.filter(
+        ({ types }) => !types.some((t) => L.orbit.includes(t)),
     ).length
-    let extra = 0
-    if (moons && !giants) {
-        giants = 1
-        if (open.some(({ types }) => types.some(isGiantType))) canBeMoon--
-        else extra++
+    // A moon without a giant: one of the others is it, or one more planet.
+    const missing = moonOnly && !giants.length ? 1 : 0
+    const inside =
+        missing && free.some(({ types }) => types.some(isGiantType)) ? 1 : 0
+    const bare =
+        missing +
+        giants.filter((g) => !slots.some((s) => s.around === g.s.id)).length
+    const canBeMoon = free.filter(
+        ({ s, types }) => !s.tidal && meets(types, L.moon),
+    ).length
+    const moons = Math.max(moonOnly, Math.min(bare, canBeMoon))
+    return {
+        planets: slots.length + missing - inside + Math.max(0, bare - moons),
+        rest: free.length - inside - moons,
     }
-    while (moons < giants) {
-        if (canBeMoon-- <= 0) extra++
-        moons++
-    }
-    return extra
 }
 
 /** Everything that keeps such a system from existing around this star. */
 function troubles(v: Spec, at: Place): Trouble[] {
     const L = LIMITS[at]
-    const checked = v.slots.map((s) => checkSlot(s, at))
+    /** Number of moons by giant. */
+    const moonsOf = new Map<number, number>()
+    for (const { around } of v.slots)
+        if (around !== null) moonsOf.set(around, (moonsOf.get(around) ?? 0) + 1)
+    const checked = v.slots.map((s) => checkSlot(s, at, moonsOf.has(s.id)))
     const out = checked.flatMap((c) => c.bad)
     const sets = checked.map((c) => c.types)
     const add = (id: string, say: Trouble["say"], asks?: string) =>
@@ -418,26 +457,44 @@ function troubles(v: Spec, at: Place): Trouble[] {
             },
             `This card asks for ${giants}.`,
         )
-    const moons = v.slots.filter((s) => s.moon).length
-    if (L.giants && moons > L.moons)
+    const moons = Math.max(0, ...moonsOf.values())
+    const crowded = L.giants > 0 && moons > L.moons
+    if (crowded)
         add(
             "moons",
             (here) =>
-                `At most ${plural(
+                `A giant planet${where(here)} has at most ${plural(
                     most(here, (l) => l.moons),
-                    "planet",
-                )} can orbit giant planets${where(here)}.`,
-            `This card asks for ${moons}.`,
+                    "moon",
+                )}.`,
+            `One on this card has ${moons}.`,
         )
+    // Moons of one giant are equally far from the star.
+    for (const giant of moonsOf.keys()) {
+        const only = (list: number[]) =>
+            v.slots.find(
+                (s, i) =>
+                    s.around === giant &&
+                    sets[i]!.length &&
+                    sets[i]!.every((t) => list.includes(t)),
+            )
+        const hot = only(VOLCANIC)
+        const icy = only(ICY)
+        if (hot && icy)
+            add(
+                `climate ${giant}`,
+                () =>
+                    `${upper(slotText(hot))} and ${slotText(icy)} never orbit the same giant planet. All its moons are equally far from the star, but one of these needs heat and the other one cold.`,
+            )
+    }
 
     // Number of planets
     const fine = sets.every((t) => t.length)
-    const implied = fine ? impliedPlanets(v.slots, sets, at) : 0
-    const needed = Math.max(
-        v.slots.length + implied,
-        v.planets,
-        at === "start" ? 4 : 0,
-    )
+    const least = fine
+        ? smallest(v.slots, sets, at)
+        : { planets: v.slots.length, rest: 1 }
+    const implied = least.planets - v.slots.length
+    const needed = Math.max(least.planets, v.planets, at === "start" ? 4 : 0)
     const countText = (here: Place[]) => {
         const n = most(here, (l) => l.planets[1])
         const usual =
@@ -446,7 +503,7 @@ function troubles(v: Spec, at: Place): Trouble[] {
                 : n === 1
                   ? `${systemName(here)} has a single planet.`
                   : `${systemName(here)} has at most ${n} planets.`
-        return implied && v.slots.length + implied === needed
+        return implied && least.planets === needed
             ? `${usual} This card would need ${needed}, because every giant planet has a moon and every moon has its giant.`
             : usual
     }
@@ -467,6 +524,20 @@ function troubles(v: Spec, at: Place): Trouble[] {
                     `The planets on this card need a system with at least ${needed}, because every giant planet has a moon and every moon has its giant.`,
             )
     }
+    if (
+        FIRST_ROCKY.includes(at) &&
+        !crowded &&
+        !least.rest &&
+        least.planets >= 4 &&
+        needed === least.planets &&
+        (v.exactPlanets || needed === L.planets[1])
+    )
+        add(
+            "first",
+            (here) =>
+                `With 4 or more planets${where(here)}, the one closest to the star is never a giant or a moon.`,
+            "This card leaves no planet for that place.",
+        )
     if (at === "start" && fine) {
         // Mariterra and its giant are always there, two planets are left.
         const home = sets.map((t) => t.includes(HOME))

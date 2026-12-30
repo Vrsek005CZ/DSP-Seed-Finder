@@ -332,5 +332,9 @@ export const PLANET_GROUPS: { name: string; kinds: PlanetKind[] }[] = [
     })),
 }))
 export const PLANET_KINDS = PLANET_GROUPS.flatMap((g) => g.kinds)
+/** Names of the types that can have moons. */
+export const GIANT_KINDS = PLANET_KINDS.filter((k) => k.giant).map(
+    (k) => k.name,
+)
 export const kindOf = (name: string): PlanetKind =>
     PLANET_KINDS.find((k) => k.name === name)!

@@ -2,6 +2,7 @@
 import { batch } from "solid-js"
 import { createStore, produce, unwrap } from "solid-js/store"
 import {
+    GIANT_KINDS,
     RESOURCES,
     ResourceKey,
     StarKind,
@@ -21,7 +22,9 @@ export interface Slot {
     kinds: string[]
     wanted: Wanted
     tidal: boolean
-    moon: boolean
+    /** Id of the giant this planet orbits, always one on the same card.
+     *  null = any orbit will do. */
+    around: number | null
 }
 
 export interface MoreConditions {
@@ -97,7 +100,7 @@ const slot = (s: Partial<Slot> = {}): Slot => ({
     kinds: [],
     wanted: {},
     tidal: false,
-    moon: false,
+    around: null,
     ...s,
 })
 const card = (s: Partial<Spec>, start = false): Card => ({
@@ -136,6 +139,19 @@ function tidy(c: Card, v: Spec) {
         v.exactPlanets = false
     }
     if (v.maxDist !== null) v.maxDist = Math.max(v.maxDist, NEAR)
+    // Moons used to orbit "a giant" without saying which one.
+    const moons: Slot[] = []
+    for (const s of v.slots as (Slot & { moon?: boolean })[]) {
+        s.around ??= null
+        if (s.moon) moons.push(s)
+        delete s.moon
+    }
+    if (!moons.length) return
+    if (!v.slots.some((s) => isGiant(s) && !moons.includes(s)))
+        v.slots.push(newGiant())
+    const hosts = v.slots.filter((s) => isGiant(s) && !moons.includes(s))
+    moons.forEach((m, i) => (m.around = hosts[i % hosts.length]!.id))
+    if (v.planets) v.planets = Math.max(v.planets, v.slots.length)
 }
 
 const STORAGE_KEY = "dsp-seed-finder-cards"
@@ -145,12 +161,12 @@ function load(): FinderState {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null")
         if (saved?.version === 1) {
             const s = saved.state as FinderState
-            for (const c of s.cards) for (const v of c.variants) tidy(c, v)
             const ids = s.cards.flatMap((c) => [
                 c.id,
                 ...c.variants.flatMap((v) => v.slots.map((p) => p.id)),
             ])
             nextId = Math.max(0, ...ids) + 1
+            for (const c of s.cards) for (const v of c.variants) tidy(c, v)
             return s
         }
     } catch {
@@ -186,8 +202,12 @@ export const currentCard = () => state.cards.find((c) => c.id === state.card)
 export const currentSpec = () => currentCard()?.variants[state.variant]
 export const currentSlot = () =>
     currentSpec()?.slots.find((s) => s.id === state.slot)
-export const isGiant = (s: Slot) =>
-    s.kinds.length > 0 && s.kinds.every((k) => kindOf(k).giant)
+export function isGiant(s: Slot) {
+    return s.kinds.length > 0 && s.kinds.every((k) => kindOf(k).giant)
+}
+export const giantsOf = (v: Spec) => v.slots.filter(isGiant)
+export const moonsOf = (v: Spec, giant: number) =>
+    v.slots.filter((s) => s.around === giant)
 export const wantedKeys = (w: Wanted) =>
     RESOURCES.filter((r) => w[r.key] !== undefined).map((r) => r.key)
 
@@ -240,11 +260,19 @@ export function removeCard(id: number) {
         setState("cards", (cards) => cards.filter((c) => c.id !== id))
     })
 }
+/** A copy gets ids of its own, and its moons follow their giants. */
+function renew(v: Spec) {
+    const ids = new Map(v.slots.map((p) => [p.id, newId()]))
+    for (const p of v.slots) {
+        p.id = ids.get(p.id)!
+        if (p.around !== null) p.around = ids.get(p.around) ?? null
+    }
+}
 export function copyCard(id: number) {
     const source = state.cards.find((c) => c.id === id)!
     const copy = structuredClone(unwrap(source)) as Card
     copy.id = newId()
-    for (const v of copy.variants) for (const p of v.slots) p.id = newId()
+    copy.variants.forEach(renew)
     setState("cards", (cards) => [...cards, copy])
     openCard(copy.id)
 }
@@ -252,6 +280,9 @@ export const clearCards = () =>
     setState({ cards: [], card: null, variant: 0, slot: null })
 
 export const newSlot = (s: Partial<Slot> = {}) => slot(s)
+export function newGiant(s: Partial<Slot> = {}) {
+    return slot({ kinds: [...GIANT_KINDS], ...s })
+}
 /** The card with one more planet. */
 export const withSlot = (v: Spec, s: Slot): Spec => ({
     ...v,
@@ -259,11 +290,21 @@ export const withSlot = (v: Spec, s: Slot): Spec => ({
     planets: v.planets && Math.max(v.planets, v.slots.length + 1),
 })
 
+/** The card with a planet moved around another giant. */
+export const withOrbit = (
+    v: Spec,
+    id: number,
+    around: number | null,
+): Spec => ({
+    ...v,
+    slots: v.slots.map((p) => (p.id === id ? { ...p, around } : p)),
+})
+
 export const setCount = (n: number) => editCard((c) => (c.count = n))
 
 export function addVariant() {
     const base = structuredClone(unwrap(currentSpec()!)) as Spec
-    for (const p of base.slots) p.id = newId()
+    renew(base)
     editCard((c) => c.variants.push(base))
     setState({ variant: currentCard()!.variants.length - 1, slot: null })
 }
@@ -279,10 +320,31 @@ export function addSlot(s: Partial<Slot> = {}) {
     editSpec((v) => Object.assign(v, withSlot(v, p)))
     setState("slot", p.id)
 }
+export const addMoon = (giant: number) => addSlot({ around: giant })
+/** A giant takes its moons with it. */
 export function removeSlot(id: number) {
-    editSpec((v) => (v.slots = v.slots.filter((p) => p.id !== id)))
+    editSpec(
+        (v) =>
+            (v.slots = v.slots.filter((p) => p.id !== id && p.around !== id)),
+    )
     setState("slot", null)
 }
+export const setOrbit = (around: number | null) =>
+    editSlot((s) => (s.around = around))
+export function orbitNewGiant() {
+    const giant = newGiant()
+    editSpec((v) =>
+        Object.assign(v, withOrbit(withSlot(v, giant), state.slot!, giant.id)),
+    )
+}
+/** Types of the open planet; one with moons stays a giant. */
+export const setKinds = (change: (kinds: string[]) => string[]) =>
+    editSpec((v) => {
+        const s = v.slots.find((p) => p.id === state.slot)!
+        const kinds = change(s.kinds)
+        s.kinds =
+            kinds.length || !moonsOf(v, s.id).length ? kinds : [...GIANT_KINDS]
+    })
 
 export const toggle = <T>(list: T[], item: T): T[] =>
     list.includes(item) ? list.filter((x) => x !== item) : [...list, item]
@@ -312,8 +374,26 @@ export function parseAmount(text: string): number | null {
     return Number.isFinite(n) ? n * by : null
 }
 
+export const isAnyGiant = (s: Slot) =>
+    isGiant(s) && s.kinds.length === GIANT_KINDS.length
 export const slotName = (s: Slot) =>
-    s.kinds.length ? listOr(s.kinds) : "Any planet"
+    isAnyGiant(s)
+        ? "Any giant"
+        : s.kinds.length
+          ? listOr(s.kinds)
+          : s.around === null
+            ? "Any planet"
+            : "Any moon"
+/** Name of a planet on its card: giants that share a name are numbered. */
+export function nameOn(v: Spec, s: Slot) {
+    const name = slotName(s)
+    const same = isGiant(s)
+        ? giantsOf(v).filter((g) => slotName(g) === name)
+        : []
+    return same.length > 1
+        ? `${name} ${same.findIndex((g) => g.id === s.id) + 1}`
+        : name
+}
 
 const starName = (v: Spec) => {
     if (!v.stars.length) return "Any system"
@@ -348,14 +428,43 @@ const wantedText = (w: Wanted) =>
         }),
     )
 
-function slotText(s: Slot): string {
+/** A planet without any wish. */
+const isPlain = (s: Slot) =>
+    !s.kinds.length && !s.tidal && !wantedKeys(s.wanted).length
+/** Says the same thing only once: "a gas giant (2×)" */
+const eachOnce = (texts: string[]) =>
+    [...new Set(texts)].map((text) => {
+        const n = texts.filter((t) => t === text).length
+        return n > 1 ? `${text} (${n}×)` : text
+    })
+function moonsText(v: Spec, giant: Slot): string {
+    const moons = moonsOf(v, giant.id)
+    const plain = moons.filter(isPlain).length
+    const texts = eachOnce(
+        moons.filter((m) => !isPlain(m)).map((m) => slotText(v, m)),
+    )
+    if (plain)
+        texts.push(
+            texts.length
+                ? plain > 1
+                    ? `${plain} other planets`
+                    : "another planet"
+                : plain > 1
+                  ? `${plain} planets`
+                  : "a planet",
+        )
+    return texts.length ? ` orbited by ${listAnd(texts)}` : ""
+}
+function slotText(v: Spec, s: Slot): string {
     const noun = !s.kinds.length
         ? "planet"
-        : isGiant(s)
-          ? listOr(s.kinds.map(lower))
-          : `${listOr(s.kinds.map((k) => (kindOf(k).giant ? lower(k) : k)))} planet`
+        : isAnyGiant(s)
+          ? "giant planet"
+          : isGiant(s)
+            ? listOr(s.kinds.map(lower))
+            : `${listOr(s.kinds.map((k) => (kindOf(k).giant ? lower(k) : k)))} planet`
     const on = wantedText(s.wanted)
-    return `${withArticle(`${s.tidal ? "tidally locked " : ""}${noun}`)}${s.moon ? " orbiting a giant" : ""}${on ? ` with ${on}` : ""}`
+    return `${withArticle(`${s.tidal ? "tidally locked " : ""}${noun}`)}${on ? ` with ${on}` : ""}${moonsText(v, s)}`
 }
 
 export function sentence(c: Card, v: Spec): string {
@@ -385,20 +494,17 @@ export function sentence(c: Card, v: Spec): string {
         )
     }
     // A planet without any wish only adds to the count.
-    const isPlain = (s: Slot) =>
-        !s.kinds.length && !s.tidal && !s.moon && !wantedKeys(s.wanted).length
-    const planets = v.planets || (v.slots.some(isPlain) ? v.slots.length : 0)
+    const own = v.slots.filter((s) => s.around === null)
+    const planets = v.planets || (own.some(isPlain) ? v.slots.length : 0)
     if (planets)
         parts.push(
             `${v.exactPlanets ? "exactly" : "at least"} ${plural(planets, "planet")}`,
         )
     const w = wantedText(v.wanted)
     if (w) parts.push(`${w} somewhere in it`)
-    const planetTexts = v.slots.filter((s) => !isPlain(s)).map(slotText)
-    for (const text of new Set(planetTexts)) {
-        const n = planetTexts.filter((t) => t === text).length
-        parts.push(n > 1 ? `${text} (${n}×)` : text)
-    }
+    parts.push(
+        ...eachOnce(own.filter((s) => !isPlain(s)).map((s) => slotText(v, s))),
+    )
     const m = v.more
     if (m.luminosity) parts.push(`luminosity of at least ${m.luminosity}`)
     if (m.dyson) parts.push(`room for a Dyson sphere of ${m.dyson} AU`)

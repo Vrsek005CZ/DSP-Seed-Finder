@@ -34,6 +34,7 @@ import {
     Spec,
     Wanted,
     addCard,
+    addMoon,
     addSlot,
     addVariant,
     cardTitle,
@@ -45,9 +46,14 @@ import {
     distText,
     editSlot,
     editSpec,
+    giantsOf,
     isGiant,
+    moonsOf,
+    nameOn,
+    newGiant,
     newSlot,
     openCard,
+    orbitNewGiant,
     planetTotal,
     removeCard,
     removeSlot,
@@ -56,11 +62,14 @@ import {
     sceneOf,
     sentence,
     setCount,
+    setKinds,
+    setOrbit,
     setState,
     slotName,
     state,
     toggle,
     wantedKeys,
+    withOrbit,
     withSlot,
 } from "./model"
 import {
@@ -118,6 +127,22 @@ function createWhy(card: () => Card, spec: () => Spec) {
             ),
         addPlanet: () =>
             whyNot(scene(), now(), withSlot(now(), newSlot({ id: 0 }))),
+        addMoon: (giant: number) =>
+            whyNot(
+                scene(),
+                now(),
+                withSlot(now(), newSlot({ id: 0, around: giant })),
+            ),
+        orbit(id: number, giant: number | "new") {
+            const before = withOrbit(now(), id, null)
+            return whyNot(
+                scene(),
+                before,
+                giant === "new"
+                    ? withOrbit(withSlot(before, newGiant({ id: 0 })), id, 0)
+                    : withOrbit(before, id, giant),
+            )
+        },
         slot: (id: number, before: Partial<Slot>, after: Partial<Slot>) =>
             change(slots(id, before), slots(id, after)),
     }
@@ -607,11 +632,12 @@ const Editor: Component<{ card: Card; spec: Spec }> = (props) => {
                         card={props.card}
                         spec={props.spec}
                         width={width()}
-                        height={264}
                         selected={state.slot}
                         onPick={(id) => setState("slot", id)}
                         onAdd={() => addSlot()}
                         whyNotAdd={why.addPlanet()}
+                        onAddMoon={addMoon}
+                        whyNotAddMoon={why.addMoon}
                     />
                 </Show>
             </div>
@@ -675,12 +701,108 @@ const Editor: Component<{ card: Card; spec: Spec }> = (props) => {
 
 // ---------- right: one planet ----------
 
+const PlanetRow: Component<{ slot: Slot }> = (props) => (
+    <button type="button" onClick={() => setState("slot", props.slot.id)}>
+        <svg width="40" height="40" viewBox="-20 -20 40 40">
+            <PlanetPicture
+                kinds={props.slot.kinds}
+                r={props.slot.around === null ? 13 : 10}
+            />
+        </svg>
+        <span>
+            {nameOn(currentSpec()!, props.slot)}
+            <Show when={props.slot.tidal}>
+                <small>tidally locked</small>
+            </Show>
+        </span>
+        <span class="pls-i">
+            <For each={wantedKeys(props.slot.wanted).slice(0, 4)}>
+                {(k) => (
+                    <img
+                        src={resourceInfo(k).icon}
+                        alt={resourceInfo(k).name}
+                    />
+                )}
+            </For>
+        </span>
+    </button>
+)
+
+/** The moons of a giant with a button for one more. */
+const MoonList: Component<{ giant: Slot; why: Why }> = (props) => (
+    <ul class="pls-m">
+        <For each={moonsOf(currentSpec()!, props.giant.id)}>
+            {(m) => (
+                <li>
+                    <PlanetRow slot={m} />
+                </li>
+            )}
+        </For>
+        <li>
+            <Btn
+                class="pls-add"
+                name="Add moon"
+                why={props.why.addMoon(props.giant.id)}
+                onClick={() => addMoon(props.giant.id)}
+            >
+                <b>+</b> Add moon
+            </Btn>
+        </li>
+    </ul>
+)
+
+/** Which giant the open planet orbits. */
+const OrbitPicker: Component<{ slot: Slot; why: Why }> = (props) => {
+    const giants = () => giantsOf(currentSpec()!)
+    const whyNew = () => props.why.orbit(props.slot.id, "new")
+    const newName = () => (giants().length ? "Another giant" : "A giant")
+    return (
+        <div class="ob">
+            <Btn
+                on={props.slot.around === null}
+                classList={{ on: props.slot.around === null }}
+                tip="The star or any giant"
+                onClick={() => setOrbit(null)}
+            >
+                Any orbit
+            </Btn>
+            <For each={giants()}>
+                {(g) => (
+                    <Btn
+                        on={props.slot.around === g.id}
+                        classList={{ on: props.slot.around === g.id }}
+                        name={`Moon of ${nameOn(currentSpec()!, g)}`}
+                        why={props.why.orbit(props.slot.id, g.id)}
+                        onClick={() => setOrbit(g.id)}
+                    >
+                        <svg width="26" height="26" viewBox="-13 -13 26 26">
+                            <PlanetPicture kinds={g.kinds} r={9} />
+                        </svg>
+                        {nameOn(currentSpec()!, g)}
+                    </Btn>
+                )}
+            </For>
+            <Btn
+                class="new"
+                name={newName()}
+                tip="Adds a giant to this card"
+                why={whyNew()}
+                onClick={orbitNewGiant}
+            >
+                <b>+</b> {newName()}
+            </Btn>
+        </div>
+    )
+}
+
 const PlanetPanel: Component = () => {
     const slot = () => currentSlot()!
     const why = createWhy(
         () => currentCard()!,
         () => currentSpec()!,
     )
+    const moons = () => moonsOf(currentSpec()!, slot().id)
+    const host = () => currentSpec()!.slots.find((g) => g.id === slot().around)
     const whyResource = (key: ResourceKey) => {
         const rest = without(slot().wanted, key)
         return why.slot(
@@ -696,19 +818,45 @@ const PlanetPanel: Component = () => {
                     <PlanetPicture kinds={slot().kinds} r={26} />
                 </svg>
                 <div>
-                    <b>{slotName(slot())}</b>
+                    <b>{nameOn(currentSpec()!, slot())}</b>
+                    <Show when={host()}>
+                        {(g) => (
+                            <span>
+                                Moon of{" "}
+                                <button
+                                    type="button"
+                                    onClick={() => setState("slot", g().id)}
+                                >
+                                    {nameOn(currentSpec()!, g())}
+                                </button>
+                            </span>
+                        )}
+                    </Show>
                     <button type="button" onClick={() => removeSlot(slot().id)}>
-                        Remove planet
+                        {moons().length
+                            ? `Remove with its ${moons().length > 1 ? plural(moons().length, "moon") : "moon"}`
+                            : host()
+                              ? "Remove moon"
+                              : "Remove planet"}
                     </button>
                 </div>
             </div>
+            <Show
+                when={isGiant(slot())}
+                fallback={
+                    <>
+                        <Head title="Orbits" />
+                        <OrbitPicker slot={slot()} why={why} />
+                    </>
+                }
+            >
+                <Head title="Moons" />
+                <MoonList giant={slot()} why={why} />
+            </Show>
             <Head title="Type">
                 <Show when={slot().kinds.length} fallback="Any type">
-                    <button
-                        type="button"
-                        onClick={() => editSlot((s) => (s.kinds = []))}
-                    >
-                        Any type
+                    <button type="button" onClick={() => setKinds(() => [])}>
+                        {moons().length ? "Any giant" : "Any type"}
                     </button>
                 </Show>
             </Head>
@@ -734,12 +882,9 @@ const PlanetPanel: Component = () => {
                                                 { kinds: [k.name] },
                                             )}
                                             onClick={() =>
-                                                editSlot((s) => {
-                                                    s.kinds = toggle(
-                                                        s.kinds,
-                                                        k.name,
-                                                    )
-                                                })
+                                                setKinds((kinds) =>
+                                                    toggle(kinds, k.name),
+                                                )
                                             }
                                         >
                                             <svg
@@ -768,7 +913,7 @@ const PlanetPanel: Component = () => {
                 why={whyResource}
                 edit={(fn) => editSlot((s) => fn(s.wanted))}
             />
-            <Head title="Orbit" />
+            <Head title="Rotation" />
             <div class="tg">
                 <Btn
                     role="switch"
@@ -783,21 +928,6 @@ const PlanetPanel: Component = () => {
                     <span>
                         Tidally locked
                         <small>One side always faces the star</small>
-                    </span>
-                </Btn>
-                <Btn
-                    role="switch"
-                    aria-checked={slot().moon}
-                    classList={{ on: slot().moon }}
-                    on={slot().moon}
-                    name="Orbits a giant"
-                    why={why.slot(slot().id, { moon: false }, { moon: true })}
-                    onClick={() => editSlot((s) => (s.moon = !s.moon))}
-                >
-                    <i />
-                    <span>
-                        Orbits a giant
-                        <small>A moon of a gas or ice giant</small>
                     </span>
                 </Btn>
             </div>
@@ -823,47 +953,17 @@ const PlanetList: Component = () => {
                 }
             >
                 <ul class="pls">
-                    <For each={currentSpec()!.slots}>
+                    <For
+                        each={currentSpec()!.slots.filter(
+                            (s) => s.around === null,
+                        )}
+                    >
                         {(s) => (
                             <li>
-                                <button
-                                    type="button"
-                                    onClick={() => setState("slot", s.id)}
-                                >
-                                    <svg
-                                        width="40"
-                                        height="40"
-                                        viewBox="-20 -20 40 40"
-                                    >
-                                        <PlanetPicture kinds={s.kinds} r={13} />
-                                    </svg>
-                                    <span>
-                                        {slotName(s)}
-                                        <small>
-                                            {[
-                                                s.tidal && "tidally locked",
-                                                s.moon && "orbits a giant",
-                                            ]
-                                                .filter(Boolean)
-                                                .join(", ")}
-                                        </small>
-                                    </span>
-                                    <span class="pls-i">
-                                        <For
-                                            each={wantedKeys(s.wanted).slice(
-                                                0,
-                                                4,
-                                            )}
-                                        >
-                                            {(k) => (
-                                                <img
-                                                    src={resourceInfo(k).icon}
-                                                    alt={resourceInfo(k).name}
-                                                />
-                                            )}
-                                        </For>
-                                    </span>
-                                </button>
+                                <PlanetRow slot={s} />
+                                <Show when={isGiant(s)}>
+                                    <MoonList giant={s} why={why} />
+                                </Show>
                             </li>
                         )}
                     </For>
@@ -877,7 +977,8 @@ const PlanetList: Component = () => {
                 A card means “at least this”: the system may have more planets
                 and resources than you ask for. Two cards are always two
                 different systems, and two planets on a card are two different
-                planets.
+                planets. Only giants have moons. A planet that is not under a
+                giant may orbit anything.
             </p>
         </>
     )
