@@ -1,0 +1,666 @@
+// Everything the page says, in English. Other languages are files like this one;
+// index.ts says how to add them.
+//
+// Sentences are functions that get facts (see types.ts), not pieces of text, so
+// that every language can order and inflect them in its own way.
+import { KindId, ResourceKey, StarKind, kindOf, resourceInfo } from "../game"
+import { eachOnce, writeAmount } from "./tools"
+import type {
+    Amounts,
+    CardFacts,
+    Carriers,
+    ImportFacts,
+    PlanetFacts,
+    PlanetRef,
+    StarGroup,
+    SystemFacts,
+    Where,
+    Wish,
+} from "./types"
+
+// ---------- names ----------
+
+/** `short` is the label under the picture. */
+const stars: Record<StarKind, { name: string; short: string }> = {
+    O: { name: "O star", short: "O" },
+    B: { name: "B star", short: "B" },
+    A: { name: "A star", short: "A" },
+    F: { name: "F star", short: "F" },
+    G: { name: "G star", short: "G" },
+    K: { name: "K star", short: "K" },
+    M: { name: "M star", short: "M" },
+    blueGiant: { name: "Blue giant", short: "Blue" },
+    whiteGiant: { name: "White giant", short: "White" },
+    yellowGiant: { name: "Yellow giant", short: "Yellow" },
+    redGiant: { name: "Red giant", short: "Red" },
+    whiteDwarf: { name: "White dwarf", short: "White dwarf" },
+    neutronStar: { name: "Neutron star", short: "Neutron" },
+    blackHole: { name: "Black hole", short: "Black hole" },
+}
+const resources: Record<ResourceKey, string> = {
+    Iron: "Iron",
+    Copper: "Copper",
+    Silicium: "Silicon",
+    Titanium: "Titanium",
+    Stone: "Stone",
+    Coal: "Coal",
+    Oil: "Crude oil",
+    Fireice: "Fire ice",
+    Diamond: "Kimberlite",
+    Fractal: "Fractal silicon",
+    Crysrub: "Organic crystal",
+    Grat: "Grating crystal",
+    Bamboo: "Stalagmite",
+    Mag: "Unipolar magnet",
+    GasHydrogen: "Hydrogen",
+    GasDeuterium: "Deuterium",
+    GasFireice: "Fire ice (gas)",
+    Water: "Water",
+    Sulfur: "Sulfuric acid",
+}
+const kinds: Record<KindId, string> = {
+    "Gas giant": "Gas giant",
+    "Ice giant": "Ice giant",
+    Mariterra: "Mariterra",
+    Tropicana: "Tropicana",
+    Prairiea: "Prairiea",
+    Savanna: "Savanna",
+    Aquatica: "Aquatica",
+    "Sakura Ocean": "Sakura Ocean",
+    Crimsonis: "Crimsonis",
+    "Pandora Swamp": "Pandora Swamp",
+    Gobi: "Gobi",
+    Scorchedia: "Scorchedia",
+    Desolus: "Desolus",
+    Halitum: "Halitum",
+    Geloterra: "Geloterra",
+    Cyclonius: "Cyclonius",
+    Maroonfrost: "Maroonfrost",
+    Onyxtopia: "Onyxtopia",
+    Glacieon: "Glacieon",
+    Icefrostia: "Icefrostia",
+    Lava: "Lava",
+    Sulfuria: "Sulfuria",
+}
+const amounts: Amounts = {
+    steps: [
+        [1e9, "B", 2],
+        [1e6, "M", 2],
+        [1e3, "k", 1],
+    ],
+    perSecond: "/s",
+}
+
+// ---------- grammar ----------
+
+const list = (names: string[], last: string) =>
+    names.length < 2
+        ? (names[0] ?? "")
+        : `${names.slice(0, -1).join(", ")} ${last} ${names[names.length - 1]}`
+const listOr = (names: string[]) => list(names, "or")
+const listAnd = (names: string[]) => list(names, "and")
+
+/** "Neutron star" inside a sentence; "O star" keeps its letter. */
+const lower = (name: string) =>
+    name[1] === " " ? name : name[0]!.toLowerCase() + name.slice(1)
+const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1)
+const withArticle = (s: string) =>
+    `${/^[aeio]/i.test(s) || /^[FM] /.test(s) ? "an" : "a"} ${s}`
+/** "1 planet", "3 planets" */
+const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`
+
+const resourceText = (key: ResourceKey) => lower(resources[key])
+const resourcesText = (keys: ResourceKey[]) => listAnd(keys.map(resourceText))
+/** "a gas giant", but "Lava" */
+const kindText = (k: KindId) =>
+    kindOf(k).giant ? withArticle(lower(kinds[k])) : kinds[k]
+
+// ---------- a card in words ----------
+
+/** "O star or neutron star" */
+const starList = (some: StarKind[]) =>
+    some.length
+        ? listOr(some.map((s, i) => (i ? lower(stars[s].name) : stars[s].name)))
+        : "Any system"
+const systemTitle = (s: SystemFacts) =>
+    s.start ? "Starting system" : starList(s.stars)
+const countedTitle = (s: SystemFacts) =>
+    `${s.count > 1 ? `${s.count}× ` : ""}${systemTitle(s)}`
+
+const wishText = (wanted: Wish[]) =>
+    listAnd(
+        wanted.map(([key, n]) => {
+            const { unit } = resourceInfo(key)
+            const name = resourceText(key)
+            if (!n) return name
+            const amount = writeAmount(n, unit, amounts)
+            return unit === "/s" ? `${amount} of ${name}` : `${amount} ${name}`
+        }),
+    )
+function moonsText(p: PlanetFacts): string {
+    const texts = eachOnce(p.moons.map(planetText))
+    const n = p.plainMoons
+    if (n && texts.length)
+        texts.push(n > 1 ? `${n} other planets` : "another planet")
+    else if (n) texts.push(n > 1 ? `${n} planets` : "a planet")
+    return texts.length ? ` orbited by ${listAnd(texts)}` : ""
+}
+function planetText(p: PlanetFacts): string {
+    const noun = !p.kinds.length
+        ? "planet"
+        : p.anyGiant
+          ? "giant planet"
+          : p.giant
+            ? listOr(p.kinds.map((k) => lower(kinds[k])))
+            : `${listOr(p.kinds.map((k) => (kindOf(k).giant ? lower(kinds[k]) : kinds[k])))} planet`
+    const on = wishText(p.wanted)
+    return `${withArticle(`${p.tidal ? "tidally locked " : ""}${noun}`)}${on ? ` with ${on}` : ""}${moonsText(p)}`
+}
+function cardText(c: CardFacts): string {
+    const parts: string[] = []
+    if (c.start) parts.push("The starting system")
+    else {
+        const many = c.count > 1
+        const name = lower(starList(c.stars))
+        const what = c.stars.length
+            ? many
+                ? name
+                : withArticle(name)
+            : many
+              ? "systems"
+              : "a system"
+        const from =
+            c.maxDist === null
+                ? c.minDist
+                    ? `more than ${c.minDist} ly from the start`
+                    : "at any distance from the start"
+                : c.minDist
+                  ? `${c.minDist} to ${c.maxDist} ly from the start`
+                  : `within ${c.maxDist} ly of the start`
+        parts.push(
+            `${upper(many ? `${c.count} different systems: ${what}` : what)} ${from}`,
+        )
+    }
+    if (c.planets)
+        parts.push(
+            `${c.exactPlanets ? "exactly" : "at least"} ${plural(c.planets, "planet")}`,
+        )
+    if (c.wanted.length) parts.push(`${wishText(c.wanted)} somewhere in it`)
+    parts.push(...eachOnce(c.described.map(planetText)))
+    const m = c.more
+    if (m.luminosity) parts.push(`luminosity of at least ${m.luminosity}`)
+    if (m.dyson) parts.push(`room for a Dyson sphere of ${m.dyson} AU`)
+    if (m.inDyson)
+        parts.push(`${plural(m.inDyson, "planet")} inside the Dyson sphere`)
+    if (m.tidal) parts.push(plural(m.tidal, "tidally locked planet"))
+    if (m.hives !== null)
+        parts.push(
+            m.hives
+                ? `at most ${plural(m.hives, "Dark Fog hive")}`
+                : "no Dark Fog hives",
+        )
+    return `${parts.join("; ")}.`
+}
+
+// ---------- why something is impossible ----------
+
+const nameStars = (at: StarGroup[]) =>
+    listOr(
+        at.map((s) =>
+            s === "main"
+                ? "a main-sequence star"
+                : s === "giant"
+                  ? "a giant star"
+                  : withArticle(lower(stars[s].name)),
+        ),
+    )
+/** Subject of a sentence: "A black hole", "A system", "The starting system" */
+const systemName = (at: Where) =>
+    at === "start"
+        ? "The starting system"
+        : at === "all"
+          ? "A system"
+          : upper(nameStars(at))
+/** " around a black hole"; empty when it holds for every star. */
+const where = (at: Where) =>
+    at === "start"
+        ? " in the starting system"
+        : at === "all"
+          ? ""
+          : ` around ${nameStars(at)}`
+/** "Lava or Sulfuria", "a planet with sulfuric acid" */
+const planetRef = (p: PlanetRef) =>
+    p.kinds.length
+        ? listOr(p.kinds.map(kindText))
+        : p.wanted.length
+          ? `a planet with ${resourcesText(p.wanted)}`
+          : "a planet"
+const carriersText = (c: Carriers) =>
+    !c.allBut
+        ? listOr(c.kinds.map(kindText))
+        : c.kinds.length
+          ? `a rocky planet other than ${listOr(c.kinds.map((k) => kinds[k]))}`
+          : "a rocky planet"
+/** `only` = resources that made it a giant; "giant" alone could also mean a
+ *  giant star. */
+const giantsNever = (what: string, only: ResourceKey[] | null) =>
+    only
+        ? `Only a giant planet has ${resourcesText(only)}, and giant planets ${what}.`
+        : `Giant planets ${what}.`
+const BECAUSE =
+    "because every giant planet has a moon and every moon has its giant"
+
+const limits = {
+    // One planet
+    onlyAtStart: (p: PlanetRef) =>
+        `${upper(planetRef(p))} occurs only in the starting system.`,
+    /** `others` = the few rocky types that do occur there. */
+    typeNever: (p: PlanetRef, at: Where, others: KindId[] | null) =>
+        `${upper(planetRef(p))} never occurs${where(at)}.${
+            others
+                ? ` The only rocky types there are ${listAnd(others.map((k) => kinds[k]))}.`
+                : ""
+        }`,
+    onlyMagnetStars:
+        "Unipolar magnet exists only around a neutron star or a black hole.",
+    /** `needs` = types that can have it elsewhere. */
+    resourceNever: (key: ResourceKey, at: Where, needs: Carriers | null) =>
+        `${resources[key]} never occurs${where(at)}.${
+            needs
+                ? ` It needs ${carriersText(needs)}, and ${needs.allBut || needs.kinds.length > 1 ? "none of these occurs" : "that never occurs"} there.`
+                : ""
+        }`,
+    typeLacks: (p: PlanetRef, key: ResourceKey, at: Where, needs: Carriers) =>
+        `${upper(planetRef(p))} never has ${resourceText(key)}${where(at)}. It needs ${carriersText(needs)}.`,
+    typeLacksMix: (p: PlanetRef) =>
+        `${upper(planetRef(p))} never has ${resourcesText(p.wanted)} together.`,
+    noPlanetHasMix: (keys: ResourceKey[], at: Where) =>
+        `No planet${where(at)} has ${resourcesText(keys)} together.`,
+    onlyGiantsHaveMoons:
+        "Only giant planets have moons, and this one has some on this card.",
+    moonNeverLocked:
+        "A planet that orbits a giant planet is never tidally locked.",
+    noGiantToOrbit: (at: Where) =>
+        `${systemName(at)} never has a giant planet to orbit.`,
+    giantNeverMoon: (only: ResourceKey[] | null) =>
+        giantsNever("orbit the star, never another giant", only),
+    giantNeverLocked: (only: ResourceKey[] | null) =>
+        giantsNever("are never tidally locked", only),
+    neverMoon: (p: PlanetRef, at: Where) =>
+        `${upper(planetRef(p))} never orbits a giant planet${where(at)}.`,
+    neverLocked: (p: PlanetRef, at: Where) =>
+        `${upper(planetRef(p))} is never tidally locked${where(at)}.`,
+
+    // The whole system
+    giants: (at: Where, most: number) =>
+        most
+            ? `${systemName(at)} has at most ${plural(most, "giant planet")}.`
+            : `${systemName(at)} never has a giant planet.`,
+    moons: (at: Where, most: number) =>
+        `A giant planet${where(at)} has at most ${plural(most, "moon")}.`,
+    climate: (hot: PlanetRef, icy: PlanetRef) =>
+        `${upper(planetRef(hot))} and ${planetRef(icy)} never orbit the same giant planet. All its moons are equally far from the star, but one of these needs heat and the other one cold.`,
+    /** `needed` = planets that the card needs without saying so. */
+    planets: (at: Where, most: number, needed: number | null) => {
+        const usual =
+            at === "start"
+                ? "The starting system always has 4 planets."
+                : most === 1
+                  ? `${systemName(at)} has a single planet.`
+                  : `${systemName(at)} has at most ${most} planets.`
+        return needed === null
+            ? usual
+            : `${usual} This card would need ${needed}, ${BECAUSE}.`
+    },
+    fewestPlanets: (at: Where, least: number) =>
+        `${systemName(at)} always has at least ${least} planets.`,
+    needsMorePlanets: (needed: number) =>
+        `The planets on this card need a system with at least ${needed}, ${BECAUSE}.`,
+    firstIsRocky: (at: Where) =>
+        `With 4 or more planets${where(at)}, the one closest to the star is never a giant or a moon.`,
+    startPlanets:
+        "The starting system always has 4 planets: Mariterra, the giant it orbits and only two more.",
+    twins: (kind: KindId | null) =>
+        kind
+            ? `One system never has two planets of the same type, and ${kinds[kind]} is already on this card.`
+            : "One system never has two planets of the same type.",
+    allDescribed: (key: ResourceKey) =>
+        `All planets of this system are already described and none of them can have ${resourceText(key)}.`,
+    luminosity: (at: Where, most: number) =>
+        `The luminosity${where(at)} never exceeds ${most}.`,
+    dyson: (at: Where, most: number) =>
+        `The largest Dyson sphere${where(at)} has a radius of ${most} AU.`,
+    inDyson: (at: Where, most: number) =>
+        most
+            ? `A Dyson sphere${where(at)} never holds more than one planet.`
+            : `A Dyson sphere${where(at)} never reaches any planet.`,
+    locked: (at: Where, most: number) =>
+        `At most ${plural(most, "planet")} can be tidally locked${where(at)}.`,
+
+    // What the card wants
+    asks: (n: number) => `This card asks for ${n}.`,
+    asksExactly: (n: number) => `This card asks for exactly ${n}.`,
+    asksRadius: (n: number) => `This card asks for ${n} AU.`,
+    asksMoons: (n: number) => `One on this card has ${n}.`,
+    asksFirst: "This card leaves no planet for that place.",
+    fitsOnly: (at: StarGroup[]) =>
+        `The rest of this card fits only ${nameStars(at)}.`,
+
+    // The whole galaxy
+    /** `starCount` = null for a galaxy of the usual size. */
+    galaxyStars: (
+        starCount: number | null,
+        most: [star: StarGroup, n: number][],
+        others: boolean,
+    ) => {
+        const names = most.map(([star, n]) => {
+            const name =
+                star === "giant" || star === "main"
+                    ? `${star} star`
+                    : lower(stars[star].name)
+            return n === 1 ? `one ${name}` : `${n} ${name}s`
+        })
+        const single = most.every(([, n]) => n === 1)
+        return `A galaxy${starCount ? ` of ${starCount} stars` : ""} has ${single ? "only" : "at most"} ${listAnd(names)}${others ? ", and other cards already ask for that" : ""}.`
+    },
+    oneStart:
+        "A galaxy has only one starting system, and it already has a card.",
+    describes: (n: number) =>
+        `This card already describes ${plural(n, "planet")}.`,
+    chooseNumber: "Choose the number of planets first.",
+}
+
+// ---------- everything together ----------
+
+export const en = {
+    app: "DSP Seed Finder",
+    /** Puts whole sentences one after another. */
+    join: (sentences: string[]) => sentences.join(" "),
+
+    stars,
+    starGroups: {
+        main: "Main sequence",
+        giant: "Giants",
+        remnant: "Remnants",
+    },
+    resources,
+    resourceGroups: {
+        common: "Ores",
+        rare: "Rare",
+        gas: "Giants",
+        ocean: "Oceans",
+    },
+    kinds,
+    kindGroups: {
+        giant: "Giants",
+        life: "With life or ocean",
+        desert: "Desert",
+        extreme: "Ice and volcanic",
+    },
+    amounts,
+
+    top: {
+        systems: "Systems",
+        galaxy: "Galaxy",
+        galaxyLater: "The galaxy view comes in a later step.",
+        saved: "Saved",
+        stars: "Stars",
+        resources: "Resources",
+        infinite: "Infinite",
+        language: "Language",
+    },
+
+    card: {
+        title: systemTitle,
+        text: cardText,
+        /** `max` = null means no limit. */
+        distance: (min: number, max: number | null) =>
+            max === null
+                ? min
+                    ? `over ${min} ly away`
+                    : "any distance"
+                : min
+                  ? `${min}–${max} ly away`
+                  : `within ${max} ly`,
+        planets: (n: number, exact: boolean) =>
+            `${n}${exact ? "" : "+"} planets`,
+        locked: "tidally locked",
+        orMore: (n: number) => `or ${n} more`,
+        impossible: "impossible",
+        remove: "Remove",
+        removeNamed: (name: string) => `Remove ${name}`,
+    },
+
+    left: {
+        title: "The seed must contain",
+        save: "Save",
+        saveAs: "Save all cards as",
+        clear: "Clear all",
+        addSystem: "Add system",
+        starting: "Starting system",
+        saved: "Saved",
+        rarity: "How rare it is and how long a search takes",
+        rarityLater: "shown here once the search is connected",
+        search: "Start search",
+        searchLater: "Not in this preview yet",
+        searchWhy:
+            "This is a preview of the cards. The search comes in a later step.",
+        emptyTitle: "What should the seed contain?",
+        empty: "Add a system, then pick its star, distance, resources and planets.",
+        openSaved: "Open a saved galaxy",
+    },
+
+    editor: {
+        option: (n: number) => (n > 1 ? `or option ${n}` : "Option 1"),
+        removeOption: "Remove option",
+        addOption: "Add alternative",
+        addOptionTip:
+            "Another way to satisfy this card: any one of them is enough",
+        duplicate: "Duplicate",
+        save: "Save system",
+        saveAs: "Save this system as",
+        startTitle: "Star and planets",
+        start: "Every galaxy starts at a G star with 4 planets: Mariterra, the giant it orbits and two more. Add a planet to say what any of them must be.",
+        star: "Star",
+        anySelected: "Any of the selected",
+        anyStar: "Any star",
+        distance: "Distance from the start, light years",
+        planets: "Planets in the system",
+        planetCount: (n: number) => plural(n, "planet"),
+        any: "Any",
+        orMore: "or more",
+        exactly: "exactly",
+        resources: "Resources in the whole system",
+        resourcesHint:
+            "Click to require, then type the least amount if it matters",
+        /** Planets on the card that bring a resource; `any` = named "Any …". */
+        askedOn: (planets: { name: string; any: boolean }[]) =>
+            `Already asked for on ${listAnd(planets.map((p) => (p.any ? lower(p.name) : p.name)))}`,
+    },
+
+    /** Names on the ruler of distances. */
+    ruler: {
+        start: "start",
+        any: "any",
+        nearest: "Nearest distance from the start",
+        farthest: "Farthest distance from the start",
+        lightYears: (n: number) => `${n} light years`,
+    },
+
+    amount: {
+        any: "any amount",
+        hint: "At least this much, for example 800k or 1.5M",
+        hintPerSecond: "At least this much per second, for example 2.5",
+        label: (key: ResourceKey) => `Least amount of ${resources[key]}`,
+    },
+
+    more: {
+        title: "More conditions",
+        used: (n: number) => `${n} used`,
+        any: "any",
+        less: (label: string) => `Less: ${label}`,
+        greater: (label: string) => `More: ${label}`,
+        notLimited: "Not limited yet, so there is nothing to lower.",
+        notBelow: (n: number) => `It cannot be less than ${n}.`,
+        luminosity: "Luminosity",
+        luminosityTop: "No star in the game is brighter.",
+        dyson: "Dyson sphere radius",
+        dysonUnit: " AU",
+        dysonTop: "No Dyson sphere can be larger.",
+        inDyson: "Planets inside the sphere",
+        locked: "Tidally locked planets",
+        planetsTop: "No system has more planets.",
+        hives: "Dark Fog hives",
+        hivesTop: "No system has more hives than this.",
+        count: "Systems like this",
+        countTop: (n: number) => `One card can ask for ${n} systems at most.`,
+    },
+
+    planet: {
+        /** Name of a planet on a card. */
+        name: (some: KindId[], anyGiant: boolean, moon: boolean) =>
+            anyGiant
+                ? "Any giant"
+                : some.length
+                  ? listOr(some.map((k) => kinds[k]))
+                  : moon
+                    ? "Any moon"
+                    : "Any planet",
+        /** Giants that share a name. */
+        numbered: (name: string, n: number) => `${name} ${n}`,
+        /** The name in the drawing, in two lines; there are two types or more. */
+        lines: ([first, ...rest]: KindId[]) => [
+            kinds[first!],
+            rest.length > 1
+                ? `or ${rest.length} others`
+                : `or ${kinds[rest[0]!]}`,
+        ],
+        listTitle: "Planets on this card",
+        listEmpty:
+            "No planet described yet. Add one to say what type it must be and what must be on it.",
+        add: "Add planet",
+        addLabel: "Add a planet",
+        addMoon: "Add moon",
+        addMoonLabel: (giant: string) => `Add a moon to ${giant}`,
+        describe: "Describe this planet",
+        unknown: "any planet",
+        matchTitle: "How a card is matched",
+        match: "A card means “at least this”: the system may have more planets and resources than you ask for. Two cards are always two different systems, and two planets on a card are two different planets. Only giants have moons. A planet that is not under a giant may orbit anything.",
+        moonOf: (giant: string) => `Moon of ${giant}`,
+        remove: "Remove planet",
+        removeMoon: "Remove moon",
+        removeWithMoons: (n: number) =>
+            `Remove with its ${n > 1 ? plural(n, "moon") : "moon"}`,
+        orbits: "Orbits",
+        anyOrbit: "Any orbit",
+        anyOrbitTip: "The star or any giant",
+        newGiant: "A giant",
+        anotherGiant: "Another giant",
+        newGiantTip: "Adds a giant to this card",
+        moons: "Moons",
+        type: "Type",
+        anyType: "Any type",
+        anyGiant: "Any giant",
+        resources: "On this planet",
+        rotation: "Rotation",
+        locked: "Tidally locked",
+        lockedNote: "One side always faces the star",
+    },
+
+    saved: {
+        title: "Saved",
+        import: "Import from file",
+        export: "Export",
+        exportAll: "Export all",
+        nothing: "Nothing is saved yet.",
+        galaxies: "Galaxies",
+        noGalaxy:
+            "No galaxy yet. Save above the cards on the left keeps all of them together, with the number of stars and the resources.",
+        systems: "Systems",
+        noSystem:
+            "No system yet. Open a card and choose Save system above its drawing.",
+        open: "Open",
+        openTip: "Replaces the cards on the left",
+        add: "Add",
+        addTip: "Adds it to the cards on the left",
+        delete: "Delete",
+        name: "Name",
+        nameTaken: "This name is already used.",
+        rename: "Click to rename",
+        save: "Save",
+        saveNote: "Kept in this browser, under Saved.",
+        replace: "Replace",
+        replaceNote: "Replaces what is saved under this name.",
+        /** `rate` = null for infinite resources. */
+        galaxyText: (
+            cards: SystemFacts[],
+            starCount: number,
+            rate: number | null,
+        ) => {
+            const names = cards.map((c, i) =>
+                i && c.count === 1 ? lower(systemTitle(c)) : countedTitle(c),
+            )
+            return `${upper(listAnd(names))}; ${starCount} stars, ${rate === null ? "infinite" : `${rate}×`} resources.`
+        },
+        /** Said after the text of the first option of a card. */
+        moreOptions: (n: number) =>
+            n > 1 ? `Or ${n} other options.` : "Or another option.",
+        whereTitle: "Where it is kept",
+        where: "Everything here stays in this browser on this computer. Clearing the browser data deletes it.",
+        filesTitle: "Files",
+        files: "Export makes a file that you can keep, move to another computer or send to somebody. Import adds what is in a file and never replaces what is already here.",
+        /** Offered names. */
+        systemName: (s: SystemFacts, distance: string) =>
+            s.start ? systemTitle(s) : `${countedTitle(s)}, ${distance}`,
+        galaxyName: "My galaxy",
+        /** Names of exported files. */
+        fileAll: "DSP Seed Finder - saved",
+        fileSystem: (name: string) => `DSP system - ${name}`,
+        fileGalaxy: (name: string) => `DSP galaxy - ${name}`,
+    },
+
+    /** What has just happened. */
+    done: {
+        undo: "Undo",
+        close: "Close",
+        notSaved: "This browser did not let the page save it.",
+        saved: (name: string) => `Saved as “${name}”.`,
+        replaced: (name: string) => `Replaced “${name}”.`,
+        deleted: (name: string) => `Deleted “${name}”.`,
+        renamed: (name: string) => `Renamed to “${name}”.`,
+        /** `instead` = there were other cards before. */
+        opened: (name: string, instead: boolean) =>
+            `Opened “${name}”${instead ? " instead of the cards that were here" : ""}.`,
+        removedCards: (n: number) =>
+            `Removed ${n > 1 ? `all ${n} cards` : "the card"}.`,
+        /** One sentence for each thing that there is to say. */
+        imported: (n: ImportFacts): string[] => {
+            const out: string[] = []
+            const added: string[] = []
+            if (n.galaxies)
+                added.push(
+                    n.galaxies > 1 ? `${n.galaxies} galaxies` : "1 galaxy",
+                )
+            if (n.systems) added.push(plural(n.systems, "system"))
+            if (added.length) out.push(`Added ${listAnd(added)}.`)
+            if (n.known)
+                out.push(
+                    n.known > 1
+                        ? `${n.known} were already saved.`
+                        : "1 was already saved.",
+                )
+            if (n.unreadable) out.push(`${n.unreadable} could not be read.`)
+            return out
+        },
+        emptyFile: "There is nothing saved in that file.",
+        foreignFile: (file: string) =>
+            `“${file}” is not a file from this page.`,
+        newerFile: (file: string) =>
+            `“${file}” comes from a newer version of this page.`,
+    },
+
+    limits,
+}
+
+/** What every language must have. */
+export type Texts = typeof en

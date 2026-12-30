@@ -7,7 +7,6 @@ import {
     FinderState,
     NAME_LENGTH,
     Setup,
-    cardTitle,
     clearCards,
     distText,
     putCard,
@@ -19,11 +18,12 @@ import {
     renew,
     setState,
     state,
+    systemFacts,
     whyNoCard,
     whyNoStart,
 } from "./model"
+import { t } from "./lang"
 import { needOf } from "./limits"
-import { listAnd, plural } from "./words"
 
 /** A card without what matters only on the page. */
 export type PackedCard = Pick<Card, "start" | "count" | "variants">
@@ -79,13 +79,11 @@ function freeName(name: string, list: { name: string }[]): string {
 export const nameForSystem = (c: Card) =>
     c.savedAs ||
     freeName(
-        c.start
-            ? cardTitle(c)
-            : `${c.count > 1 ? `${c.count}× ` : ""}${cardTitle(c)}, ${distText(c.variants[0]!)}`,
+        t().saved.systemName(systemFacts(c), distText(c.variants[0]!)),
         library().systems,
     )
 export const nameForGalaxy = () =>
-    state.savedAs || freeName("My galaxy", library().galaxies)
+    state.savedAs || freeName(t().saved.galaxyName, library().galaxies)
 
 // ---------- storage ----------
 
@@ -159,7 +157,7 @@ function write(lib: Library): boolean {
     try {
         localStorage.setItem(STORAGE_KEY, toText(lib))
     } catch {
-        tell("This browser did not let the page save it.", { bad: true })
+        tell(t().done.notSaved, { bad: true })
         return false
     }
     setLibrary(lib)
@@ -224,7 +222,7 @@ function saveEntry<S extends Section>(section: S, entry: Library[S][number]) {
             if (i < 0) list.push(entry)
             else list[i] = entry
         },
-        old ? `Replaced “${entry.name}”.` : `Saved as “${entry.name}”.`,
+        old ? t().done.replaced(entry.name) : t().done.saved(entry.name),
     )
 }
 export function removeEntry(section: Section, name: string) {
@@ -232,13 +230,13 @@ export function removeEntry(section: Section, name: string) {
         const list = lib[section] as { name: string }[]
         const i = list.findIndex((e) => sameName(e.name, name))
         if (i >= 0) list.splice(i, 1)
-    }, `Deleted “${name}”.`)
+    }, t().done.deleted(name))
 }
 export function renameEntry(section: Section, name: string, next: string) {
     const done = change((lib) => {
         const entry = lib[section].find((e) => sameName(e.name, name))
         if (entry) entry.name = next
-    }, `Renamed to “${next}”.`)
+    }, t().done.renamed(next))
     if (!done) return
     if (section === "systems")
         setState("cards", (c) => sameName(c.savedAs, name), "savedAs", next)
@@ -253,10 +251,7 @@ export const addSystem = (s: SavedSystem) =>
 
 export function openGalaxy(g: SavedGalaxy) {
     const setup = readSetup(g)
-    const instead = state.cards.length
-        ? " instead of the cards that were here"
-        : ""
-    replaceCards(`Opened “${g.name}”${instead}.`, () =>
+    replaceCards(t().done.opened(g.name, state.cards.length > 0), () =>
         setState({
             ...setup,
             card: setup.cards[0]!.id,
@@ -268,10 +263,7 @@ export function openGalaxy(g: SavedGalaxy) {
     setPage("cards")
 }
 export function removeAllCards() {
-    replaceCards(
-        `Removed ${state.cards.length > 1 ? `all ${state.cards.length} cards` : "the card"}.`,
-        clearCards,
-    )
+    replaceCards(t().done.removedCards(state.cards.length), clearCards)
 }
 
 // ---------- files ----------
@@ -288,11 +280,11 @@ function download(name: string, lib: Library) {
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
-export const exportAll = () => download("DSP Seed Finder - saved", library())
+export const exportAll = () => download(t().saved.fileAll, library())
 export const exportSystem = (s: SavedSystem) =>
-    download(`DSP system - ${s.name}`, { galaxies: [], systems: [s] })
+    download(t().saved.fileSystem(s.name), { galaxies: [], systems: [s] })
 export const exportGalaxy = (g: SavedGalaxy) =>
-    download(`DSP galaxy - ${g.name}`, { galaxies: [g], systems: [] })
+    download(t().saved.fileGalaxy(g.name), { galaxies: [g], systems: [] })
 
 const LARGEST_FILE = 5_000_000
 export async function importFiles(files: File[]) {
@@ -306,10 +298,9 @@ export async function importFiles(files: File[]) {
         } catch {
             // Not JSON: said below.
         }
-        if (from.app !== APP)
-            bad.push(`“${file.name}” is not a file from this page.`)
+        if (from.app !== APP) bad.push(t().done.foreignFile(file.name))
         else if (typeof from.version !== "number" || from.version > VERSION)
-            bad.push(`“${file.name}” comes from a newer version of this page.`)
+            bad.push(t().done.newerFile(file.name))
         else good.push(from)
     }
     const before = readLibrary()
@@ -319,28 +310,12 @@ export async function importFiles(files: File[]) {
         const n = putAll(lib, from)
         for (const k of Object.keys(sum) as (keyof typeof sum)[]) sum[k] += n[k]
     }
-    const added = [
-        sum.galaxies &&
-            (sum.galaxies > 1 ? `${sum.galaxies} galaxies` : "1 galaxy"),
-        sum.systems && plural(sum.systems, "system"),
-    ].filter(Boolean) as string[]
-    if (added.length && !write(lib)) return
-    const text = [
-        added.length && `Added ${listAnd(added)}.`,
-        sum.known &&
-            (sum.known > 1
-                ? `${sum.known} were already saved.`
-                : "1 was already saved."),
-        sum.unreadable && `${sum.unreadable} could not be read.`,
-        good.length &&
-            !added.length &&
-            !sum.known &&
-            !sum.unreadable &&
-            "There is nothing saved in that file.",
-        ...bad,
-    ].filter(Boolean)
-    tell(text.join(" "), {
-        bad: !added.length && !sum.known,
-        undo: added.length ? () => write(before) : undefined,
+    const added = sum.galaxies + sum.systems > 0
+    if (added && !write(lib)) return
+    const said = t().done.imported(sum)
+    if (good.length && !said.length) said.push(t().done.emptyFile)
+    tell(t().join([...said, ...bad]), {
+        bad: !added && !sum.known,
+        undo: added ? () => write(before) : undefined,
     })
 }

@@ -28,9 +28,6 @@ export type StarKind =
 
 export interface StarInfo {
     kind: StarKind
-    name: string
-    /** Label under the picture in the picker. */
-    short: string
     color: string
     group: "main" | "giant" | "remnant"
     /** Size in drawings, relative to a G star. */
@@ -38,23 +35,22 @@ export interface StarInfo {
 }
 
 export const STARS: StarInfo[] = [
-    ["O", "O star", "O", "#7fb0ff", "main", 1.18],
-    ["B", "B star", "B", "#a8c8ff", "main", 1.12],
-    ["A", "A star", "A", "#e4ecff", "main", 1.08],
-    ["F", "F star", "F", "#fff2cf", "main", 1.04],
-    ["G", "G star", "G", "#ffd76a", "main", 1],
-    ["K", "K star", "K", "#ffad5a", "main", 0.94],
-    ["M", "M star", "M", "#ff7f61", "main", 0.88],
-    ["blueGiant", "Blue giant", "Blue", "#6c9cff", "giant", 1.4],
-    ["whiteGiant", "White giant", "White", "#e4ecff", "giant", 1.4],
-    ["yellowGiant", "Yellow giant", "Yellow", "#ffd76a", "giant", 1.4],
-    ["redGiant", "Red giant", "Red", "#ff7f61", "giant", 1.4],
-    ["whiteDwarf", "White dwarf", "White dwarf", "#ffffff", "remnant", 0.7],
-    ["neutronStar", "Neutron star", "Neutron", "#bf9bff", "remnant", 0.7],
-    ["blackHole", "Black hole", "Black hole", "#0b1622", "remnant", 1],
+    ["O", "#7fb0ff", "main", 1.18],
+    ["B", "#a8c8ff", "main", 1.12],
+    ["A", "#e4ecff", "main", 1.08],
+    ["F", "#fff2cf", "main", 1.04],
+    ["G", "#ffd76a", "main", 1],
+    ["K", "#ffad5a", "main", 0.94],
+    ["M", "#ff7f61", "main", 0.88],
+    ["blueGiant", "#6c9cff", "giant", 1.4],
+    ["whiteGiant", "#e4ecff", "giant", 1.4],
+    ["yellowGiant", "#ffd76a", "giant", 1.4],
+    ["redGiant", "#ff7f61", "giant", 1.4],
+    ["whiteDwarf", "#ffffff", "remnant", 0.7],
+    ["neutronStar", "#bf9bff", "remnant", 0.7],
+    ["blackHole", "#0b1622", "remnant", 1],
 ].map(
-    ([kind, name, short, color, group, size]) =>
-        ({ kind, name, short, color, group, size }) as StarInfo,
+    ([kind, color, group, size]) => ({ kind, color, group, size }) as StarInfo,
 )
 export const starInfo = (kind: StarKind) => STARS.find((s) => s.kind === kind)!
 
@@ -81,7 +77,6 @@ export type ResourceKey = VeinKey | GasKey | OceanKey
 
 export interface ResourceInfo {
     key: ResourceKey
-    name: string
     icon: string
     group: "common" | "rare" | "gas" | "ocean"
     /** How amounts are written; an ocean is either there or not. */
@@ -89,28 +84,28 @@ export interface ResourceInfo {
 }
 
 export const RESOURCES: ResourceInfo[] = [
-    ["Iron", "Iron", "iron-ore", "common", "ore"],
-    ["Copper", "Copper", "copper-ore", "common", "ore"],
-    ["Silicium", "Silicon", "silicium-ore", "common", "ore"],
-    ["Titanium", "Titanium", "titanium-ore", "common", "ore"],
-    ["Stone", "Stone", "stone-ore", "common", "ore"],
-    ["Coal", "Coal", "coal-ore", "common", "ore"],
-    ["Oil", "Crude oil", "oil", "common", "/s"],
-    ["Fireice", "Fire ice", "gas-hydrate", "rare", "ore"],
-    ["Diamond", "Kimberlite", "diamond-ore", "rare", "ore"],
-    ["Fractal", "Fractal silicon", "fractal-silica", "rare", "ore"],
-    ["Crysrub", "Organic crystal", "crystal-rubber", "rare", "ore"],
-    ["Grat", "Grating crystal", "grating-ore", "rare", "ore"],
-    ["Bamboo", "Stalagmite", "bamboo-crystal", "rare", "ore"],
-    ["Mag", "Unipolar magnet", "mono-mag-ore", "rare", "ore"],
-    ["GasHydrogen", "Hydrogen", "hydrogen", "gas", "/s"],
-    ["GasDeuterium", "Deuterium", "deuterium", "gas", "/s"],
-    ["GasFireice", "Fire ice (gas)", "gas-hydrate", "gas", "/s"],
-    ["Water", "Water", "water", "ocean", null],
-    ["Sulfur", "Sulfuric acid", "sulphuric-acid", "ocean", null],
+    ["Iron", "iron-ore", "common", "ore"],
+    ["Copper", "copper-ore", "common", "ore"],
+    ["Silicium", "silicium-ore", "common", "ore"],
+    ["Titanium", "titanium-ore", "common", "ore"],
+    ["Stone", "stone-ore", "common", "ore"],
+    ["Coal", "coal-ore", "common", "ore"],
+    ["Oil", "oil", "common", "/s"],
+    ["Fireice", "gas-hydrate", "rare", "ore"],
+    ["Diamond", "diamond-ore", "rare", "ore"],
+    ["Fractal", "fractal-silica", "rare", "ore"],
+    ["Crysrub", "crystal-rubber", "rare", "ore"],
+    ["Grat", "grating-ore", "rare", "ore"],
+    ["Bamboo", "bamboo-crystal", "rare", "ore"],
+    ["Mag", "mono-mag-ore", "rare", "ore"],
+    ["GasHydrogen", "hydrogen", "gas", "/s"],
+    ["GasDeuterium", "deuterium", "gas", "/s"],
+    ["GasFireice", "gas-hydrate", "gas", "/s"],
+    ["Water", "water", "ocean", null],
+    ["Sulfur", "sulphuric-acid", "ocean", null],
 ].map(
-    ([key, name, file, group, unit]) =>
-        ({ key, name, icon: icon(file!), group, unit }) as ResourceInfo,
+    ([key, file, group, unit]) =>
+        ({ key, icon: icon(file!), group, unit }) as ResourceInfo,
 )
 export const resourceInfo = (key: ResourceKey) =>
     RESOURCES.find((r) => r.key === key)!
@@ -274,67 +269,53 @@ const THEMES: Theme[] = [
 ]
 export const themeInfo = (id: number) => THEMES.find((t) => t.id === id)!
 
-/** A planet type as players know it: the game has several look-alike giants. */
+/** Planet types as players know them: the game has several look-alike giants.
+ *  The ids are in saved cards, so they stay as they are in every language. */
+const GROUPS = {
+    giant: { "Gas giant": [2, 3, 21], "Ice giant": [4, 5] },
+    life: {
+        Mariterra: [1],
+        Tropicana: [8],
+        Prairiea: [15],
+        Savanna: [22],
+        Aquatica: [16],
+        "Sakura Ocean": [18],
+        Crimsonis: [14],
+        "Pandora Swamp": [25],
+    },
+    desert: {
+        Gobi: [12],
+        Scorchedia: [6],
+        Desolus: [11],
+        Halitum: [17],
+        Geloterra: [7],
+        Cyclonius: [19],
+        Maroonfrost: [20],
+        Onyxtopia: [23],
+    },
+    extreme: { Glacieon: [10], Icefrostia: [24], Lava: [9], Sulfuria: [13] },
+}
+type KindGroup = keyof typeof GROUPS
+type IdsOf<G> = G extends unknown ? keyof G : never
+export type KindId = IdsOf<(typeof GROUPS)[KindGroup]>
+
 export interface PlanetKind {
-    name: string
+    id: KindId
     themes: number[]
     giant: boolean
 }
-export const PLANET_GROUPS: { name: string; kinds: PlanetKind[] }[] = [
-    {
-        name: "Giants",
-        kinds: [
-            ["Gas giant", 2, 3, 21],
-            ["Ice giant", 4, 5],
-        ],
-    },
-    {
-        name: "With life or ocean",
-        kinds: [
-            ["Mariterra", 1],
-            ["Tropicana", 8],
-            ["Prairiea", 15],
-            ["Savanna", 22],
-            ["Aquatica", 16],
-            ["Sakura Ocean", 18],
-            ["Crimsonis", 14],
-            ["Pandora Swamp", 25],
-        ],
-    },
-    {
-        name: "Desert",
-        kinds: [
-            ["Gobi", 12],
-            ["Scorchedia", 6],
-            ["Desolus", 11],
-            ["Halitum", 17],
-            ["Geloterra", 7],
-            ["Cyclonius", 19],
-            ["Maroonfrost", 20],
-            ["Onyxtopia", 23],
-        ],
-    },
-    {
-        name: "Ice and volcanic",
-        kinds: [
-            ["Glacieon", 10],
-            ["Icefrostia", 24],
-            ["Lava", 9],
-            ["Sulfuria", 13],
-        ],
-    },
-].map((g) => ({
-    name: g.name,
-    kinds: g.kinds.map(([name, ...themes]) => ({
-        name: name as string,
-        themes: themes as number[],
-        giant: g.name === "Giants",
-    })),
+export const PLANET_GROUPS = Object.entries(GROUPS).map(([group, kinds]) => ({
+    group: group as KindGroup,
+    kinds: Object.entries(kinds).map(
+        ([id, themes]): PlanetKind => ({
+            id: id as KindId,
+            themes,
+            giant: group === "giant",
+        }),
+    ),
 }))
 export const PLANET_KINDS = PLANET_GROUPS.flatMap((g) => g.kinds)
-/** Names of the types that can have moons. */
-export const GIANT_KINDS = PLANET_KINDS.filter((k) => k.giant).map(
-    (k) => k.name,
-)
-export const kindOf = (name: string): PlanetKind =>
-    PLANET_KINDS.find((k) => k.name === name)!
+/** The types that can have moons. */
+export const GIANT_KINDS = PLANET_KINDS.filter((k) => k.giant).map((k) => k.id)
+export const kindOf = (id: KindId): PlanetKind =>
+    PLANET_KINDS.find((k) => k.id === id)!

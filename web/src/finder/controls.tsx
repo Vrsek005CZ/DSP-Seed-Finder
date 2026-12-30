@@ -12,6 +12,7 @@ import {
     splitProps,
 } from "solid-js"
 import { RESOURCES, ResourceInfo, ResourceKey, resourceInfo } from "./game"
+import { t } from "./lang"
 import {
     FAR,
     Given,
@@ -31,6 +32,22 @@ export const Head: Component<{ title: string; children?: JSX.Element }> = (
         <div class="fx-note">{props.children}</div>
     </div>
 )
+
+/** A text with an element in it: the text is made with a mark, then the
+ *  element goes where the mark ended up. */
+export const Around: Component<{
+    text: (inside: string) => string
+    children: JSX.Element
+}> = (props) => {
+    const parts = () => props.text("\0").split("\0")
+    return (
+        <>
+            {parts()[0]}
+            {props.children}
+            {parts()[1]}
+        </>
+    )
+}
 
 /**
  * A button that can be locked. It stays reachable, so that hovering over it or
@@ -99,28 +116,25 @@ export const AmountInput: Component<{
             placeholder={
                 props.given
                     ? `≥ ${formatAmount(props.given, props.resource.unit)}`
-                    : "any amount"
+                    : t().amount.any
             }
             title={
                 props.resource.unit === "/s"
-                    ? "At least this much per second, for example 2.5"
-                    : "At least this much, for example 800k or 1.5M"
+                    ? t().amount.hintPerSecond
+                    : t().amount.hint
             }
-            aria-label={`Least amount of ${props.resource.name}`}
+            aria-label={t().amount.label(props.resource.key)}
             aria-invalid={bad()}
             onClick={(e) => e.stopPropagation()}
             onChange={(e) => commit(e.currentTarget)}
-            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            onKeyDown={(e) =>
+                e.key === "Enter" && !e.isComposing && e.currentTarget.blur()
+            }
         />
     )
 }
 
-const GROUPS: { name: string; group: ResourceInfo["group"] }[] = [
-    { name: "Ores", group: "common" },
-    { name: "Rare", group: "rare" },
-    { name: "Giants", group: "gas" },
-    { name: "Oceans", group: "ocean" },
-]
+const GROUPS = ["common", "rare", "gas", "ocean"] as const
 
 export const ResourcePicker: Component<{
     wanted: Wanted
@@ -149,13 +163,13 @@ export const ResourcePicker: Component<{
     return (
         <div class="rp" classList={{ compact: props.compact }}>
             <For each={GROUPS}>
-                {(g) => (
-                    <div class={`rp-group ${g.group}`}>
-                        <h3>{g.name}</h3>
+                {(group) => (
+                    <div class={`rp-group ${group}`}>
+                        <h3>{t().resourceGroups[group]}</h3>
                         <div class="rp-items">
                             <For
                                 each={RESOURCES.filter(
-                                    (r) => r.group === g.group,
+                                    (r) => r.group === group,
                                 )}
                             >
                                 {(r) => (
@@ -166,17 +180,17 @@ export const ResourcePicker: Component<{
                                         <Btn
                                             on={on(r.key)}
                                             why={props.why(r.key)}
-                                            name={r.name}
+                                            name={t().resources[r.key]}
                                             tip={
                                                 props.compact
-                                                    ? r.name
+                                                    ? t().resources[r.key]
                                                     : given(r.key)?.from
                                             }
-                                            aria-label={r.name}
+                                            aria-label={t().resources[r.key]}
                                             onClick={() => click(r.key)}
                                         >
                                             <img src={r.icon} alt="" />
-                                            <span>{r.name}</span>
+                                            <span>{t().resources[r.key]}</span>
                                         </Btn>
                                         <Show
                                             when={
@@ -209,7 +223,7 @@ export const ResourcePicker: Component<{
                             return (
                                 <li>
                                     <img src={r.icon} alt="" />
-                                    <span>{r.name}</span>
+                                    <span>{t().resources[key]}</span>
                                     <Show when={r.unit}>
                                         <AmountInput
                                             resource={r}
@@ -220,7 +234,9 @@ export const ResourcePicker: Component<{
                                     <button
                                         type="button"
                                         class="fx-x"
-                                        aria-label={`Remove ${r.name}`}
+                                        aria-label={t().card.removeNamed(
+                                            t().resources[key],
+                                        )}
                                         onClick={() =>
                                             props.edit((w) =>
                                                 toggleWanted(w, key),
@@ -261,14 +277,14 @@ export const Stepper: Component<{
         <div class="st" classList={{ on: !unset() }}>
             <span class="st-k">{props.label}</span>
             <Btn
-                aria-label={`Less: ${props.label}`}
+                aria-label={t().more.less(props.label)}
                 name={props.label}
                 why={
                     props.value > props.min
                         ? null
                         : props.none
-                          ? "Not limited yet, so there is nothing to lower."
-                          : `It cannot be less than ${props.min}.`
+                          ? t().more.notLimited
+                          : t().more.notBelow(props.min)
                 }
                 onClick={() => props.onChange(by(-step()))}
             >
@@ -280,7 +296,7 @@ export const Stepper: Component<{
                     : `${props.prefix ?? ""}${props.value}${props.unit ?? ""}`}
             </output>
             <Btn
-                aria-label={`More: ${props.label}`}
+                aria-label={t().more.greater(props.label)}
                 name={props.label}
                 why={
                     props.value >= props.max
@@ -372,7 +388,11 @@ export const DistanceRuler: Component<{
                 {(n) => (
                     <div class="rl-tick" style={{ left: `${toX(n)}%` }}>
                         <span class="num">
-                            {n === 0 ? "start" : n === FAR ? "any" : n}
+                            {n === 0
+                                ? t().ruler.start
+                                : n === FAR
+                                  ? t().ruler.any
+                                  : n}
                         </span>
                     </div>
                 )}
@@ -383,11 +403,11 @@ export const DistanceRuler: Component<{
                 style={{ left: `${toX(props.min)}%` }}
                 role="slider"
                 tabindex="0"
-                aria-label="Nearest distance from the start"
+                aria-label={t().ruler.nearest}
                 aria-valuemin={0}
                 aria-valuemax={FAR}
                 aria-valuenow={props.min}
-                aria-valuetext={`${props.min} light years`}
+                aria-valuetext={t().ruler.lightYears(props.min)}
                 onKeyDown={keys(() => props.min, setLo)}
             />
             <div
@@ -395,12 +415,14 @@ export const DistanceRuler: Component<{
                 style={{ left: `${toX(hi())}%` }}
                 role="slider"
                 tabindex="0"
-                aria-label="Farthest distance from the start"
+                aria-label={t().ruler.farthest}
                 aria-valuemin={0}
                 aria-valuemax={FAR}
                 aria-valuenow={hi()}
                 aria-valuetext={
-                    props.max === null ? "any" : `${props.max} light years`
+                    props.max === null
+                        ? t().ruler.any
+                        : t().ruler.lightYears(props.max)
                 }
                 onKeyDown={keys(hi, setHi)}
             />
@@ -430,7 +452,8 @@ export const Menu: Component<{
         const away = (e: Event) =>
             !host.contains(e.target as Node) && setOpen(false)
         const esc = (e: KeyboardEvent) => {
-            if (e.key !== "Escape") return
+            // While typing with an Asian keyboard it takes back a character.
+            if (e.key !== "Escape" || e.isComposing) return
             setOpen(false)
             host.querySelector("button")?.focus()
         }

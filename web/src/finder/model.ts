@@ -3,25 +3,27 @@ import { batch } from "solid-js"
 import { createStore, produce, unwrap } from "solid-js/store"
 import {
     GIANT_KINDS,
+    KindId,
     PLANET_KINDS,
     RESOURCES,
+    ResourceInfo,
     ResourceKey,
     STARS,
     StarKind,
     kindOf,
-    resourceInfo,
-    starInfo,
 } from "./game"
+import { t } from "./lang"
+import { readAmount, writeAmount } from "./lang/tools"
+import type { CardFacts, PlanetFacts, SystemFacts, Wish } from "./lang/types"
 import { Scene, needOf, whyNotCard } from "./limits"
-import { listAnd, listOr, lower, plural, upper, withArticle } from "./words"
 
 /** Wanted resources; the value is the least amount, 0 = any amount will do. */
 export type Wanted = Partial<Record<ResourceKey, number>>
 
 export interface Slot {
     id: number
-    /** Names of planet types, any of them will do. Empty = any type. */
-    kinds: string[]
+    /** Any of these planet types will do. Empty = any type. */
+    kinds: KindId[]
     wanted: Wanted
     tidal: boolean
     /** Id of the giant this planet orbits, always one on the same card.
@@ -179,8 +181,8 @@ function readSpec(x: unknown, start: boolean, ids: Map<unknown, number>): Spec {
     const slots = old.map((s) =>
         slot({
             kinds: [...new Set(rawList(s.kinds, 100))].filter((k) =>
-                PLANET_KINDS.some((p) => p.name === k),
-            ) as string[],
+                PLANET_KINDS.some((p) => p.id === k),
+            ) as KindId[],
             wanted: readWanted(s.wanted),
             tidal: s.tidal === true,
         }),
@@ -374,9 +376,7 @@ export function sceneOf(card: Card, earlier = false): Scene {
 export const whyNoCard = (need: ReturnType<typeof needOf>) =>
     whyNotCard(state.cards.map(needOf), need, state.starCount)
 export const whyNoStart = () =>
-    state.cards.some((c) => c.start)
-        ? "A galaxy has only one starting system, and it already has a card."
-        : null
+    state.cards.some((c) => c.start) ? t().limits.oneStart : null
 
 /** Planets the system has or must have; the starting system always has 4. */
 export const planetTotal = (c: Card, v: Spec) => (c.start ? 4 : v.planets)
@@ -495,7 +495,7 @@ export function orbitNewGiant() {
     )
 }
 /** Types of the open planet; one with moons stays a giant. */
-export const setKinds = (change: (kinds: string[]) => string[]) =>
+export const setKinds = (change: (kinds: KindId[]) => KindId[]) =>
     editSpec((v) => {
         const s = v.slots.find((p) => p.id === state.slot)!
         const kinds = change(s.kinds)
@@ -513,34 +513,14 @@ export function toggleWanted(w: Wanted, key: ResourceKey) {
 
 // ---------- in words ----------
 
-export function formatAmount(n: number, unit: "ore" | "/s" | null): string {
-    if (unit === "/s") return `${+n.toFixed(2)}/s`
-    if (n >= 1e9) return `${+(n / 1e9).toFixed(2)}B`
-    if (n >= 1e6) return `${+(n / 1e6).toFixed(2)}M`
-    if (n >= 1e3) return `${+(n / 1e3).toFixed(1)}k`
-    return String(n)
-}
-/** Reads "1.5M", "800k", "2 000 000" or "0,5"; null if it is not a number. */
-export function parseAmount(text: string): number | null {
-    const m = /^([\d.]+)([kmb]?)(?:\/s)?$/i.exec(
-        text.replace(/\s/g, "").replace(",", "."),
-    )
-    if (!m) return null
-    const n = Number(m[1])
-    const by = { "": 1, k: 1e3, m: 1e6, b: 1e9 }[m[2]!.toLowerCase()]!
-    return Number.isFinite(n) ? n * by : null
-}
+export const formatAmount = (n: number, unit: ResourceInfo["unit"]) =>
+    writeAmount(n, unit, t().amounts)
+export const parseAmount = (text: string) => readAmount(text, t().amounts)
 
 export const isAnyGiant = (s: Slot) =>
     isGiant(s) && s.kinds.length === GIANT_KINDS.length
 export const slotName = (s: Slot) =>
-    isAnyGiant(s)
-        ? "Any giant"
-        : s.kinds.length
-          ? listOr(s.kinds)
-          : s.around === null
-            ? "Any planet"
-            : "Any moon"
+    t().planet.name(s.kinds, isAnyGiant(s), s.around !== null)
 /** Name of a planet on its card: giants that share a name are numbered. */
 export function nameOn(v: Spec, s: Slot) {
     const name = slotName(s)
@@ -548,135 +528,51 @@ export function nameOn(v: Spec, s: Slot) {
         ? giantsOf(v).filter((g) => slotName(g) === name)
         : []
     return same.length > 1
-        ? `${name} ${same.findIndex((g) => g.id === s.id) + 1}`
+        ? t().planet.numbered(name, same.findIndex((g) => g.id === s.id) + 1)
         : name
 }
 
-const starName = (v: Spec) => {
-    if (!v.stars.length) return "Any system"
-    return listOr(
-        v.stars.map((s, i) => {
-            const n = starInfo(s).name
-            return i ? lower(n) : n
-        }),
-    )
-}
-export const cardTitle = (c: Card, v: Spec = c.variants[0]!) =>
-    c.start ? "Starting system" : starName(v)
+export const systemFacts = (
+    c: Pick<Card, "start" | "count" | "variants">,
+    v: Spec = c.variants[0]!,
+): SystemFacts => ({ start: c.start, count: c.count, stars: v.stars })
+export const cardTitle = (c: Card, v?: Spec) =>
+    t().card.title(systemFacts(c, v))
+export const distText = (v: Spec) => t().card.distance(v.minDist, v.maxDist)
 
-export const distText = (v: Spec) => {
-    if (v.maxDist === null)
-        return v.minDist ? `over ${v.minDist} ly away` : "any distance"
-    return v.minDist
-        ? `${v.minDist}–${v.maxDist} ly away`
-        : `within ${v.maxDist} ly`
-}
-
-const wantedText = (w: Wanted) =>
-    listAnd(
-        wantedKeys(w).map((k) => {
-            const r = resourceInfo(k)
-            const n = w[k]!
-            const name = r.name.toLowerCase()
-            if (!n) return name
-            return r.unit === "/s"
-                ? `${formatAmount(n, r.unit)} of ${name}`
-                : `${formatAmount(n, r.unit)} ${name}`
-        }),
-    )
-
+const wishes = (w: Wanted): Wish[] => wantedKeys(w).map((k) => [k, w[k]!])
 /** A planet without any wish. */
 const isPlain = (s: Slot) =>
     !s.kinds.length && !s.tidal && !wantedKeys(s.wanted).length
-/** Says the same thing only once: "a gas giant (2×)" */
-const eachOnce = (texts: string[]) =>
-    [...new Set(texts)].map((text) => {
-        const n = texts.filter((t) => t === text).length
-        return n > 1 ? `${text} (${n}×)` : text
-    })
-function moonsText(v: Spec, giant: Slot): string {
-    const moons = moonsOf(v, giant.id)
-    const plain = moons.filter(isPlain).length
-    const texts = eachOnce(
-        moons.filter((m) => !isPlain(m)).map((m) => slotText(v, m)),
-    )
-    if (plain)
-        texts.push(
-            texts.length
-                ? plain > 1
-                    ? `${plain} other planets`
-                    : "another planet"
-                : plain > 1
-                  ? `${plain} planets`
-                  : "a planet",
-        )
-    return texts.length ? ` orbited by ${listAnd(texts)}` : ""
-}
-function slotText(v: Spec, s: Slot): string {
-    const noun = !s.kinds.length
-        ? "planet"
-        : isAnyGiant(s)
-          ? "giant planet"
-          : isGiant(s)
-            ? listOr(s.kinds.map(lower))
-            : `${listOr(s.kinds.map((k) => (kindOf(k).giant ? lower(k) : k)))} planet`
-    const on = wantedText(s.wanted)
-    return `${withArticle(`${s.tidal ? "tidally locked " : ""}${noun}`)}${on ? ` with ${on}` : ""}${moonsText(v, s)}`
-}
-
-export function sentence(c: Card, v: Spec): string {
-    const parts: string[] = []
-    if (c.start) {
-        parts.push("The starting system")
-    } else {
-        const what = v.stars.length
-            ? c.count > 1
-                ? lower(starName(v))
-                : withArticle(lower(starName(v)))
-            : c.count > 1
-              ? "systems"
-              : "a system"
-        const head =
-            c.count > 1 ? `${c.count} different systems: ${what}` : what
-        parts.push(
-            `${upper(head)} ${
-                v.maxDist === null
-                    ? v.minDist
-                        ? `more than ${v.minDist} ly from the start`
-                        : "at any distance from the start"
-                    : v.minDist
-                      ? `${v.minDist} to ${v.maxDist} ly from the start`
-                      : `within ${v.maxDist} ly of the start`
-            }`,
-        )
+function planetFacts(v: Spec, s: Slot): PlanetFacts {
+    const moons = moonsOf(v, s.id)
+    return {
+        kinds: s.kinds,
+        giant: isGiant(s),
+        anyGiant: isAnyGiant(s),
+        tidal: s.tidal,
+        wanted: wishes(s.wanted),
+        moons: moons.filter((m) => !isPlain(m)).map((m) => planetFacts(v, m)),
+        plainMoons: moons.filter(isPlain).length,
     }
-    // A planet without any wish only adds to the count.
+}
+function cardFacts(c: Card, v: Spec): CardFacts {
     const own = v.slots.filter((s) => s.around === null)
-    const planets = v.planets || (own.some(isPlain) ? v.slots.length : 0)
-    if (planets)
-        parts.push(
-            `${v.exactPlanets ? "exactly" : "at least"} ${plural(planets, "planet")}`,
-        )
     // What the planets bring anyway is said with the planets.
     const extra = Object.entries(v.wanted).filter(
         ([k, n]) => n > (givenBy(v, k as ResourceKey)?.least ?? -1),
     )
-    const w = wantedText(Object.fromEntries(extra))
-    if (w) parts.push(`${w} somewhere in it`)
-    parts.push(
-        ...eachOnce(own.filter((s) => !isPlain(s)).map((s) => slotText(v, s))),
-    )
-    const m = v.more
-    if (m.luminosity) parts.push(`luminosity of at least ${m.luminosity}`)
-    if (m.dyson) parts.push(`room for a Dyson sphere of ${m.dyson} AU`)
-    if (m.inDyson)
-        parts.push(`${plural(m.inDyson, "planet")} inside the Dyson sphere`)
-    if (m.tidal) parts.push(`${plural(m.tidal, "tidally locked planet")}`)
-    if (m.hives !== null)
-        parts.push(
-            m.hives
-                ? `at most ${plural(m.hives, "Dark Fog hive")}`
-                : "no Dark Fog hives",
-        )
-    return `${parts.join("; ")}.`
+    return {
+        ...systemFacts(c, v),
+        minDist: v.minDist,
+        maxDist: v.maxDist,
+        // A planet without any wish only adds to the count.
+        planets: v.planets || (own.some(isPlain) ? v.slots.length : 0),
+        exactPlanets: v.exactPlanets,
+        wanted: wishes(Object.fromEntries(extra)),
+        described: own.filter((s) => !isPlain(s)).map((s) => planetFacts(v, s)),
+        more: v.more,
+    }
 }
+/** The whole card in one sentence. */
+export const sentence = (c: Card, v: Spec) => t().card.text(cardFacts(c, v))

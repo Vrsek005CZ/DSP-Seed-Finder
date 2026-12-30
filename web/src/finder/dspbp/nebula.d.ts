@@ -9,4 +9,4 @@ export interface Nebula {
     resize(w: number, h: number): void
     setOn(on: boolean): void
 }
-export function createNebula(box: HTMLElement): Nebula
+export function createNebula(box: HTMLElement): Promise<Nebula>

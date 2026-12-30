@@ -385,7 +385,7 @@ const SLOW = 12; // 开头量的每帧毫秒（等显卡画完）超过这个就
 const SLOW_COMPILE = 1500; // 着色器编译超过这么多毫秒也关
 const SLOW_BAKE = 1500; // 换种子烘贴图，整张估出来超过这么多毫秒也关
 
-export function createNebula(box) {
+export async function createNebula(box) {
   const canvas = document.createElement('canvas');
   canvas.className = 'nebula';
   canvas.setAttribute('aria-hidden', 'true');
@@ -397,22 +397,28 @@ export function createNebula(box) {
     const s = gl.createShader(type);
     gl.shaderSource(s, src);
     gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
     return s;
   };
-  const link = (frag) => {
+  const start = (frag) => {
     const p = gl.createProgram();
     gl.attachShader(p, sh(gl.VERTEX_SHADER, VERT));
     gl.attachShader(p, sh(gl.FRAGMENT_SHADER, frag));
     gl.bindAttribLocation(p, 0, 'p');
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     return p;
   };
   let bakeProg, drawProg;
   try {
-    bakeProg = link(BAKE);
-    drawProg = link(DRAW);
+    // On the first visit this can take over ten seconds. Any question about the
+    // result, or about anything else, blocks the page until it is done.
+    const ext = gl.getExtension('KHR_parallel_shader_compile');
+    const programs = [BAKE, DRAW].map(start);
+    while (ext && !programs.every((p) => gl.getProgramParameter(p, ext.COMPLETION_STATUS_KHR)))
+      await new Promise((done) => setTimeout(done, 30));
+    for (const p of programs)
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS))
+        throw new Error([gl.getProgramInfoLog(p), ...gl.getAttachedShaders(p).map((s) => gl.getShaderInfoLog(s))].join(' '));
+    [bakeProg, drawProg] = programs;
   } catch (e) {
     console.warn('星云着色器编不过，不画星云', e);
     return none;

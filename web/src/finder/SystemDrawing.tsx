@@ -2,7 +2,8 @@
 // and the moons of each giant in a column below it.
 // Planets that are only counted ("at least 4") show as faint outlines.
 import { Component, For, Show, createMemo } from "solid-js"
-import { StarKind, kindOf, resourceInfo, starInfo } from "./game"
+import { KindId, StarKind, kindOf, resourceInfo, starInfo } from "./game"
+import { t } from "./lang"
 import {
     Card,
     Slot,
@@ -24,6 +25,24 @@ import {
 
 /** Height of the large drawing, unless moons need more. */
 const LARGE_HEIGHT = 264
+
+let pen: CanvasRenderingContext2D | undefined
+let family = ""
+/** Width of a text in the font of the page; languages differ a lot. */
+function textWidth(text: string, size = 14): number {
+    pen ??= document.createElement("canvas").getContext("2d")!
+    family ||= getComputedStyle(document.body).fontFamily
+    pen.font = `${size}px ${family}`
+    return pen.measureText(text).width
+}
+/** The text cut to fit; the whole one is in the list next to the drawing. */
+function fitted(text: string, room: number, size = 14): string {
+    if (textWidth(text, size) <= room) return text
+    const cut = (n: number) => `${text.slice(0, n).trimEnd()}…`
+    let n = text.length - 1
+    while (n > 2 && textWidth(cut(n), size) > room) n--
+    return cut(n)
+}
 
 interface Orbit {
     slot: Slot | null
@@ -82,7 +101,7 @@ export const StarPicture: Component<{
     )
 }
 
-export const PlanetPicture: Component<{ kinds: string[]; r: number }> = (
+export const PlanetPicture: Component<{ kinds: KindId[]; r: number }> = (
     props,
 ) => {
     const shown = () => props.kinds.slice(0, 3)
@@ -103,14 +122,14 @@ export const PlanetPicture: Component<{ kinds: string[]; r: number }> = (
             }
         >
             <For each={shown().toReversed()}>
-                {(name, i) => {
+                {(kind, i) => {
                     const k = () => shown().length - 1 - i()
                     return (
                         <g
                             transform={`translate(${k() * props.r * 0.75} ${k() * -props.r * 0.3})`}
                         >
                             <Sprite
-                                href={planetImage(kindOf(name).themes[0]!)}
+                                href={planetImage(kindOf(kind).themes[0]!)}
                                 r={props.r * (k() ? 0.8 : 1)}
                                 pad={PLANET_PAD}
                             />
@@ -170,6 +189,17 @@ export const SystemDrawing: Component<{
         return Math.max(LARGE_HEIGHT, y() + moonY(most) + 24)
     }
 
+    /** Middle of the button for a planet: from the right edge and from the last
+     *  planet, so that its label fits. */
+    const addRoom = createMemo(() => {
+        const label = textWidth(t().planet.add) / 2
+        const last = textWidth(t().planet.unknown, 12) / 2
+        return {
+            edge: Math.max(62, label + 8),
+            gap: Math.max(88, label + last + 10),
+        }
+    })
+
     const orbits = createMemo<Orbit[]>(() => {
         const { slots } = props.spec
         const planets = planetTotal(props.card, props.spec)
@@ -179,7 +209,10 @@ export const SystemDrawing: Component<{
         for (let i = slots.length; i < planets; i++)
             list.push({ slot: null, moons: [], x: 0 })
         const first = size().sx + size().lead
-        const room = props.width - first - (props.large ? 150 : 14)
+        const room =
+            props.width -
+            first -
+            (props.large ? addRoom().edge + addRoom().gap : 14)
         const step = Math.min(
             room / Math.max(list.length - 1, 1),
             props.large ? 180 : 42,
@@ -189,7 +222,7 @@ export const SystemDrawing: Component<{
     const addX = () => {
         const last = orbits().at(-1)
         return Math.min(
-            props.width - 62,
+            props.width - addRoom().edge,
             last ? last.x + 140 : size().sx + size().lead + 20,
         )
     }
@@ -265,20 +298,43 @@ export const SystemDrawing: Component<{
     const iconsWidth = (s: Slot) =>
         Math.min(5, wantedKeys(s.wanted).length) * 24
 
+    const namesOf = (s: Slot) =>
+        isGiant(s) || s.kinds.length < 2
+            ? [nameOn(props.spec, s)]
+            : t().planet.lines(s.kinds)
+    /** Where the names above the planets are and how wide they would be. */
+    const names = createMemo(() => [
+        ...orbits().map((o) => ({
+            x: o.x,
+            width: o.slot
+                ? Math.max(
+                      ...namesOf(o.slot).map((n) => textWidth(n)),
+                      o.slot.tidal ? textWidth(t().card.locked, 12) : 0,
+                  )
+                : textWidth(t().planet.unknown, 12),
+        })),
+        { x: addX(), width: textWidth(t().planet.add) },
+    ])
+    /** Room for a name: it may use what its neighbours leave free. */
+    const nameRoom = (x: number) => {
+        const i = names().findIndex((n) => n.x === x)
+        const side = (j: number) => {
+            const other = names()[j]
+            if (!other) return Infinity
+            const d = Math.abs(other.x - x)
+            return Math.max(d, 2 * d - other.width) - 8
+        }
+        return Math.min(side(i - 1), side(i + 1))
+    }
+
     /** Above the planet: the room below belongs to moons. */
-    const Label: Component<{ slot: Slot; r: number }> = (p) => {
+    const Label: Component<{ slot: Slot; r: number; x: number }> = (p) => {
         const lines = () => {
-            const [first, ...rest] = p.slot.kinds
-            const names =
-                isGiant(p.slot) || !rest.length
-                    ? [nameOn(props.spec, p.slot)]
-                    : [
-                          first!,
-                          rest.length > 1
-                              ? `or ${rest.length} others`
-                              : `or ${rest[0]}`,
-                      ]
-            return p.slot.tidal ? [...names, "tidally locked"] : names
+            const room = nameRoom(p.x)
+            const all = namesOf(p.slot).map((n) => fitted(n, room))
+            return p.slot.tidal
+                ? [...all, fitted(t().card.locked, room, 12)]
+                : all
         }
         const top = () => -16 * (lines().length - 1)
         return (
@@ -318,13 +374,9 @@ export const SystemDrawing: Component<{
         size().moon + 13 + 7 * Math.min(2, Math.max(0, s.kinds.length - 1))
     const moonName = (s: Slot, room: number) => {
         const more = s.kinds.length > 1 ? ` +${s.kinds.length - 1}` : ""
-        const name = s.kinds[0] ?? slotName(s)
-        const letters = Math.floor(room / 7.4) - more.length
-        return (
-            (name.length > letters
-                ? `${name.slice(0, Math.max(3, letters - 1)).trimEnd()}…`
-                : name) + more
-        )
+        const first = s.kinds[0]
+        const name = first ? t().kinds[first] : slotName(s)
+        return fitted(name, room - textWidth(more)) + more
     }
     const Moon: Component<{
         slot: Slot
@@ -409,10 +461,10 @@ export const SystemDrawing: Component<{
                     class="dr-add"
                     aria-disabled={why() ? "true" : undefined}
                     data-why={why() ?? undefined}
-                    data-tip={why() ? "Add moon" : undefined}
+                    data-tip={why() ? t().planet.addMoon : undefined}
                     transform={`translate(0 ${moonY(p.moons.length)})`}
                     {...button(
-                        `Add a moon to ${nameOn(props.spec, p.giant)}`,
+                        t().planet.addMoonLabel(nameOn(props.spec, p.giant)),
                         addMoon(p.giant),
                     )}
                 >
@@ -420,13 +472,13 @@ export const SystemDrawing: Component<{
                         class="dr-hit"
                         x="-16"
                         y="-16"
-                        width="106"
+                        width={39 + textWidth(t().planet.addMoon)}
                         height="32"
                     />
                     <circle r="11" />
                     <path d="M-4.5 0H4.5M0 -4.5V4.5" />
                     <text class="dr-name side" x="19" y="5">
-                        Add moon
+                        {t().planet.addMoon}
                     </text>
                 </g>
             </Show>
@@ -472,13 +524,17 @@ export const SystemDrawing: Component<{
                                 fallback={
                                     <g
                                         class="dr-ghost"
-                                        {...button("Describe this planet", add)}
+                                        {...button(t().planet.describe, add)}
                                     >
                                         <circle r={r() + 4} class="dr-hit" />
                                         <circle r={r()} class="dr-any" />
                                         <Show when={props.large}>
                                             <text class="dr-note" y={-r() - 13}>
-                                                any planet
+                                                {fitted(
+                                                    t().planet.unknown,
+                                                    nameRoom(o.x),
+                                                    12,
+                                                )}
                                             </text>
                                         </Show>
                                     </g>
@@ -518,7 +574,11 @@ export const SystemDrawing: Component<{
                                                 r={r()}
                                             />
                                             <Show when={props.large}>
-                                                <Label slot={s()} r={r()} />
+                                                <Label
+                                                    slot={s()}
+                                                    r={r()}
+                                                    x={o.x}
+                                                />
                                             </Show>
                                         </g>
                                     </>
@@ -533,14 +593,14 @@ export const SystemDrawing: Component<{
                     class="dr-add"
                     aria-disabled={props.whyNotAdd ? "true" : undefined}
                     data-why={props.whyNotAdd ?? undefined}
-                    data-tip={props.whyNotAdd ? "Add planet" : undefined}
+                    data-tip={props.whyNotAdd ? t().planet.add : undefined}
                     transform={`translate(${addX()} ${y()})`}
-                    {...button("Add a planet", add)}
+                    {...button(t().planet.addLabel, add)}
                 >
                     <circle r="26" />
                     <path d="M-8 0H8M0 -8V8" />
                     <text class="dr-name" y="-37">
-                        Add planet
+                        {t().planet.add}
                     </text>
                 </g>
             </Show>

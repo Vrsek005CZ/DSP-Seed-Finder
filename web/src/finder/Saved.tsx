@@ -9,6 +9,7 @@ import {
     onCleanup,
 } from "solid-js"
 import { Btn, Head, Menu } from "./controls"
+import { t } from "./lang"
 import { StarPicture, SystemDrawing } from "./SystemDrawing"
 import {
     SavedGalaxy,
@@ -31,8 +32,7 @@ import {
     sameName,
     whyNotAdd,
 } from "./library"
-import { NAME_LENGTH, cardTitle, readName, sentence } from "./model"
-import { listAnd, lower, upper } from "./words"
+import { NAME_LENGTH, readName, sentence, systemFacts } from "./model"
 
 /** A button that asks for a name and saves under it. */
 export const SaveBox: Component<{
@@ -65,17 +65,15 @@ export const SaveBox: Component<{
                             ref={field}
                             value={text()}
                             maxLength={NAME_LENGTH}
-                            placeholder="Name"
+                            placeholder={t().saved.name}
                             onInput={(e) => setText(e.currentTarget.value)}
                         />
                     </label>
                     <p>
-                        {taken()
-                            ? "Replaces what is saved under this name."
-                            : "Kept in this browser, under Saved."}
+                        {taken() ? t().saved.replaceNote : t().saved.saveNote}
                     </p>
                     <button type="submit" class="go">
-                        {taken() ? "Replace" : "Save"}
+                        {taken() ? t().saved.replace : t().saved.save}
                     </button>
                 </form>
             )
@@ -91,7 +89,7 @@ const NameField: Component<{ section: Section; name: string }> = (props) => {
         const other = !sameName(next, props.name)
         if (!next) el.value = props.name
         else if (other && isTaken(props.section, next))
-            return setBad("This name is already used.")
+            return setBad(t().saved.nameTaken)
         else if (next !== props.name)
             renameEntry(props.section, props.name, next)
         setBad(undefined)
@@ -102,13 +100,14 @@ const NameField: Component<{ section: Section; name: string }> = (props) => {
             classList={{ bad: !!bad() }}
             value={props.name}
             maxLength={NAME_LENGTH}
-            aria-label="Name"
+            aria-label={t().saved.name}
             aria-invalid={!!bad()}
             data-why={bad()}
-            data-tip={bad() ? undefined : "Click to rename"}
+            data-tip={bad() ? undefined : t().saved.rename}
             onChange={(e) => commit(e.currentTarget)}
             onKeyDown={(e) => {
                 const el = e.currentTarget
+                if (e.isComposing) return
                 if (e.key === "Escape") {
                     el.value = props.name
                     setBad(undefined)
@@ -136,13 +135,13 @@ const Entry: Component<{
         <div class="lb-b">
             {props.action}
             <button type="button" onClick={() => props.onExport()}>
-                Export
+                {t().saved.export}
             </button>
             <button
                 type="button"
                 onClick={() => removeEntry(props.section, props.name)}
             >
-                Delete
+                {t().saved.delete}
             </button>
         </div>
     </li>
@@ -171,19 +170,17 @@ const GalaxyPicture: Component<{ galaxy: SavedGalaxy }> = (props) => (
         </Show>
     </svg>
 )
-const galaxyText = (g: SavedGalaxy) => {
-    const cards = g.cards.map((c, i) => {
-        const name = `${c.count > 1 ? `${c.count}× ` : ""}${cardTitle(asCard(c))}`
-        return i && c.count === 1 ? lower(name) : name
-    })
-    const rate = g.resources === 100 ? "infinite" : `${g.resources}×`
-    return `${upper(listAnd(cards))}; ${g.starCount} stars, ${rate} resources.`
-}
+const galaxyText = (g: SavedGalaxy) =>
+    t().saved.galaxyText(
+        g.cards.map((c) => systemFacts(c)),
+        g.starCount,
+        g.resources === 100 ? null : g.resources,
+    )
 const systemText = (s: SavedSystem) => {
     const [first, ...rest] = s.card.variants
     const text = sentence(asCard(s.card), first!)
     return rest.length
-        ? `${text} Or ${rest.length > 1 ? `${rest.length} other options` : "another option"}.`
+        ? t().join([text, t().saved.moreOptions(rest.length)])
         : text
 }
 
@@ -193,17 +190,17 @@ export const SavedPage: Component = () => {
     return (
         <div class="fx-scroll ed lb">
             <div class="ed-top">
-                <h1>Saved</h1>
+                <h1>{t().saved.title}</h1>
                 <div class="ed-or">
                     <button type="button" onClick={() => file.click()}>
-                        Import from file
+                        {t().saved.import}
                     </button>
                     <Btn
-                        name="Export all"
-                        why={empty() ? "Nothing is saved yet." : null}
+                        name={t().saved.exportAll}
+                        why={empty() ? t().saved.nothing : null}
                         onClick={exportAll}
                     >
-                        Export all
+                        {t().saved.exportAll}
                     </Btn>
                     <input
                         ref={file}
@@ -220,16 +217,10 @@ export const SavedPage: Component = () => {
                     />
                 </div>
             </div>
-            <Head title="Galaxies" />
+            <Head title={t().saved.galaxies} />
             <Show
                 when={library().galaxies.length}
-                fallback={
-                    <p class="fx-hint">
-                        No galaxy yet. Save above the cards on the left keeps
-                        all of them together, with the number of stars and the
-                        resources.
-                    </p>
-                }
+                fallback={<p class="fx-hint">{t().saved.noGalaxy}</p>}
             >
                 <ul>
                     <For each={library().galaxies}>
@@ -244,10 +235,10 @@ export const SavedPage: Component = () => {
                                     <button
                                         type="button"
                                         class="go"
-                                        data-tip="Replaces the cards on the left"
+                                        data-tip={t().saved.openTip}
                                         onClick={() => openGalaxy(g)}
                                     >
-                                        Open
+                                        {t().saved.open}
                                     </button>
                                 }
                             />
@@ -255,15 +246,10 @@ export const SavedPage: Component = () => {
                     </For>
                 </ul>
             </Show>
-            <Head title="Systems" />
+            <Head title={t().saved.systems} />
             <Show
                 when={library().systems.length}
-                fallback={
-                    <p class="fx-hint">
-                        No system yet. Open a card and choose Save system above
-                        its drawing.
-                    </p>
-                }
+                fallback={<p class="fx-hint">{t().saved.noSystem}</p>}
             >
                 <ul>
                     <For each={library().systems}>
@@ -284,12 +270,12 @@ export const SavedPage: Component = () => {
                                 action={
                                     <Btn
                                         class="go"
-                                        name="Add"
-                                        tip="Adds it to the cards on the left"
+                                        name={t().saved.add}
+                                        tip={t().saved.addTip}
                                         why={whyNotAdd(s)}
                                         onClick={() => addSystem(s)}
                                     >
-                                        Add
+                                        {t().saved.add}
                                     </Btn>
                                 }
                             />
@@ -303,17 +289,10 @@ export const SavedPage: Component = () => {
 
 export const SavedHelp: Component = () => (
     <>
-        <Head title="Where it is kept" />
-        <p class="fx-hint">
-            Everything here stays in this browser on this computer. Clearing the
-            browser data deletes it.
-        </p>
-        <Head title="Files" />
-        <p class="fx-hint">
-            Export makes a file that you can keep, move to another computer or
-            send to somebody. Import adds what is in a file and never replaces
-            what is already here.
-        </p>
+        <Head title={t().saved.whereTitle} />
+        <p class="fx-hint">{t().saved.where}</p>
+        <Head title={t().saved.filesTitle} />
+        <p class="fx-hint">{t().saved.files}</p>
     </>
 )
 
@@ -342,13 +321,13 @@ export const MessageBar: Component = () => {
                                     closeMessage()
                                 }}
                             >
-                                Undo
+                                {t().done.undo}
                             </button>
                         </Show>
                         <button
                             type="button"
                             class="fx-x"
-                            aria-label="Close"
+                            aria-label={t().done.close}
                             onClick={closeMessage}
                         />
                     </div>

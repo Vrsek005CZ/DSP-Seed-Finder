@@ -1,9 +1,13 @@
 /* @refresh reload */
 import { render } from "solid-js/web"
 import Finder from "./finder/Finder"
+import { startLanguage } from "./finder/lang"
 
-const dispose = render(() => <Finder />, document.getElementById("root")!)
+let dispose = () => {}
+void startLanguage().then(() => {
+    dispose = render(() => <Finder />, document.getElementById("root")!)
+})
 
 if (import.meta.hot) {
-    import.meta.hot.dispose(dispose)
+    import.meta.hot.dispose(() => dispose())
 }

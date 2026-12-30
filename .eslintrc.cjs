@@ -72,5 +72,21 @@ module.exports = {
                 ],
             },
         },
+        {
+            // Texts of the page are in lang/, so that it can be translated.
+            files: ["web/src/finder/**/*.tsx"],
+            rules: {
+                "no-restricted-syntax": [
+                    "error",
+                    ...[
+                        "JSXText[value=/[A-Za-z]{2}/]",
+                        "JSXAttribute[name.name=/^(title|placeholder|alt|label|name|why|tip|top|none|unit|aria-label|aria-valuetext|data-why|data-tip)$/] > Literal[value=/[A-Za-z]{2}/]",
+                    ].map((selector) => ({
+                        selector,
+                        message: "Put this text into lang/en.ts.",
+                    })),
+                ],
+            },
+        },
     ],
 }
