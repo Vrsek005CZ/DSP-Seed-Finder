@@ -3,7 +3,7 @@ use super::game_desc::GameDesc;
 use super::random::DspRandom;
 use super::vector3::Vector3;
 use serde::ser::{Serialize, SerializeStruct, Serializer};
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::f64::consts::PI;
 
 #[derive(Debug)]
@@ -12,7 +12,7 @@ pub struct Star<'a> {
     pub used_theme_ids: RefCell<Vec<i32>>,
     pub index: usize,
     pub name_seed: i32,
-    pub position: Vector3,
+    position: Cell<Vector3>,
     pub level: f32,
     pub star_type: StarType,
     age_factor: f64,
@@ -92,7 +92,7 @@ impl<'a> Star<'a> {
             used_theme_ids: RefCell::new(vec![]),
             index,
             name_seed,
-            position,
+            position: Cell::new(position),
             level: (index as f32) / ((game_desc.star_count - 1) as f32),
             star_type: need_type,
             age_factor,
@@ -124,6 +124,16 @@ impl<'a> Star<'a> {
             max_hive_count: OnceCell::new(),
             initial_hive_count: OnceCell::new(),
         }
+    }
+
+    pub fn get_position(&self) -> Vector3 {
+        self.position.get()
+    }
+
+    /// Only before anything that depends on it: resources and hives are
+    /// calculated once.
+    pub fn set_position(&self, position: Vector3) {
+        self.position.set(position);
     }
 
     pub fn is_birth(&self) -> bool {
@@ -189,7 +199,7 @@ impl<'a> Star<'a> {
             if self.is_birth() {
                 0.6
             } else {
-                let mut distance_factor = (self.position.magnitude() as f32) / 32.0;
+                let mut distance_factor = (self.get_position().magnitude() as f32) / 32.0;
                 if (distance_factor as f64) > 1.0 {
                     distance_factor =
                         ((((distance_factor.ln() + 1.0).ln() + 1.0).ln() + 1.0).ln() + 1.0).ln()
@@ -451,7 +461,7 @@ impl<'a> Star<'a> {
             return (0.847 + self.safety_factor_modifier * 0.026) as f32;
         }
         let mut adjusted_distance =
-            (((self.position.magnitude() - 2.0) / 20.0) as f32).clamp(0.0, 2.5);
+            (((self.get_position().magnitude() - 2.0) / 20.0) as f32).clamp(0.0, 2.5);
         if adjusted_distance > 1.0 {
             adjusted_distance = (adjusted_distance.ln() + 1.0).ln() + 1.0
         }
@@ -601,7 +611,7 @@ impl Serialize for Star<'_> {
     {
         let mut state = serializer.serialize_struct("Star", 14)?;
         state.serialize_field("index", &self.index)?;
-        state.serialize_field("position", &self.position)?;
+        state.serialize_field("position", &self.get_position())?;
         state.serialize_field("mass", &self.get_mass())?;
         state.serialize_field("lifetime", &self.get_lifetime())?;
         state.serialize_field("age", &self.get_age())?;

@@ -1,0 +1,680 @@
+//! Finds galaxies that contain given systems ("cards" of the web page).
+//!
+//! The rules in `rules/` ask about one star at a time. A card asks more: which
+//! planet has which resources, which moon belongs to which giant, and that two
+//! cards are two different systems. Everything that is cheap to know is checked
+//! first and rejects most galaxies; real veins are generated only for systems
+//! that still can be the right ones.
+use crate::data::enums::{SpectrType, StarType, VeinType};
+use crate::data::galaxy::Galaxy;
+use crate::data::game_desc::GameDesc;
+use crate::data::planet::Planet;
+use crate::data::star::Star;
+use crate::data::star_planets::StarWithPlanets;
+use crate::worldgen::galaxy_gen::{create_stars, place_stars};
+use serde::{Deserialize, Serialize};
+use std::cell::Cell;
+
+/// Crude oil per second from the amount in a seep.
+const OIL_RATE: f64 = 4e-5;
+const METERS_PER_AU: f64 = 40000.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StarKind {
+    #[serde(rename = "O")]
+    O,
+    #[serde(rename = "B")]
+    B,
+    #[serde(rename = "A")]
+    A,
+    #[serde(rename = "F")]
+    F,
+    #[serde(rename = "G")]
+    G,
+    #[serde(rename = "K")]
+    K,
+    #[serde(rename = "M")]
+    M,
+    BlueGiant,
+    WhiteGiant,
+    YellowGiant,
+    RedGiant,
+    WhiteDwarf,
+    NeutronStar,
+    BlackHole,
+}
+
+impl StarKind {
+    fn of(star: &Star) -> Self {
+        match star.star_type {
+            StarType::WhiteDwarf => Self::WhiteDwarf,
+            StarType::NeutronStar => Self::NeutronStar,
+            StarType::BlackHole => Self::BlackHole,
+            StarType::MainSeqStar => match star.get_spectr() {
+                SpectrType::M => Self::M,
+                SpectrType::K => Self::K,
+                SpectrType::G => Self::G,
+                SpectrType::F => Self::F,
+                SpectrType::A => Self::A,
+                SpectrType::B => Self::B,
+                SpectrType::O | SpectrType::X => Self::O,
+            },
+            StarType::GiantStar => match star.get_spectr() {
+                SpectrType::M | SpectrType::K => Self::RedGiant,
+                SpectrType::G | SpectrType::F => Self::YellowGiant,
+                SpectrType::A => Self::WhiteGiant,
+                SpectrType::B | SpectrType::O | SpectrType::X => Self::BlueGiant,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "value")]
+pub enum Resource {
+    Vein(VeinType),
+    /// Item id of the gas.
+    Gas(i32),
+    /// Item id of the liquid.
+    Ocean(i32),
+}
+
+/// At least this much of a resource; 0 = any amount will do. Oil and gases are
+/// per second.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct Need {
+    pub resource: Resource,
+    #[serde(default)]
+    pub least: f64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PlanetSpec {
+    /// Any of these; empty = any.
+    pub themes: Vec<i32>,
+    pub resources: Vec<Need>,
+    pub tidal: bool,
+    /// Position in `planets` of the giant that it orbits; it must come before
+    /// this one. None = any orbit.
+    pub around: Option<usize>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SystemSpec {
+    /// Any of these; empty = any.
+    pub stars: Vec<StarKind>,
+    /// Distance from the starting system in light years.
+    pub min_distance: f64,
+    pub max_distance: Option<f64>,
+    /// In the whole system.
+    pub resources: Vec<Need>,
+    pub planet_count: usize,
+    /// `planet_count` is not only the least number.
+    pub exact_count: bool,
+    /// Different planets, each with what it must be.
+    pub planets: Vec<PlanetSpec>,
+    pub luminosity: f64,
+    /// Radius of the largest Dyson sphere in AU.
+    pub dyson_radius: f64,
+    /// Planets inside of it.
+    pub in_dyson: usize,
+    pub tidal: usize,
+    /// At most this many Dark Fog hives at the start of a game.
+    pub max_hives: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemCard {
+    /// It is the starting system; other cards never are.
+    #[serde(default)]
+    pub start: bool,
+    /// How many different systems like this there must be.
+    #[serde(default = "one")]
+    pub count: usize,
+    /// Any of these will do.
+    pub variants: Vec<SystemSpec>,
+}
+fn one() -> usize {
+    1
+}
+
+/// Which systems of a galaxy are what a card asks for.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct CardMatch {
+    /// Indexes of all stars that would do.
+    pub all: Vec<usize>,
+    /// Those taken for this card so that every card has its own; empty if there
+    /// are not enough for all cards.
+    pub taken: Vec<usize>,
+}
+
+// ---------- one system ----------
+
+type Veins = i64;
+
+fn vein_total(planet: &Planet, vein: VeinType) -> Veins {
+    if !planet.can_have_vein(&vein) {
+        return 0;
+    }
+    planet
+        .get_actual_veins()
+        .iter()
+        .filter(|v| v.vein_type == vein)
+        .map(|v| v.amount as Veins)
+        .sum()
+}
+/// Never less than `vein_total`.
+fn vein_bound(planet: &Planet, vein: VeinType) -> Veins {
+    if !planet.can_have_vein(&vein) {
+        0
+    } else if planet.is_birth() && matches!(vein, VeinType::Iron | VeinType::Copper) {
+        // Two more groups close to the place where the game starts.
+        Veins::MAX / 64
+    } else {
+        planet.get_max_vein(&vein)
+    }
+}
+
+impl Need {
+    fn enough(&self, amount: f64) -> bool {
+        amount > 0.0 && amount >= self.least
+    }
+    fn vein_enough(&self, vein: VeinType, amount: Veins) -> bool {
+        self.enough(if vein == VeinType::Oil {
+            amount as f64 * OIL_RATE
+        } else {
+            amount as f64
+        })
+    }
+
+    /// By the type of the planet only.
+    fn may_be_on(&self, planet: &Planet) -> bool {
+        match self.resource {
+            Resource::Vein(v) => planet.can_have_vein(&v),
+            Resource::Gas(id) => {
+                planet.is_gas_giant() && planet.get_theme().gas_items.contains(&id)
+            }
+            Resource::Ocean(id) => planet.get_theme().water_item_id == id,
+        }
+    }
+    /// On these planets together. With `bound` real veins are not generated: then
+    /// only "no" is certain, except for gases and oceans.
+    fn on<'p, 'a: 'p>(&self, planets: impl Iterator<Item = &'p Planet<'a>>, bound: bool) -> bool {
+        match self.resource {
+            Resource::Vein(v) => {
+                let mut total: Veins = 0;
+                for planet in planets {
+                    total += if bound {
+                        vein_bound(planet, v)
+                    } else {
+                        vein_total(planet, v)
+                    };
+                    if self.vein_enough(v, total) {
+                        return true;
+                    }
+                }
+                false
+            }
+            Resource::Gas(id) => self.enough(
+                planets
+                    .filter(|p| p.is_gas_giant())
+                    .flat_map(|p| p.get_gases())
+                    .filter(|(item, _)| *item == id)
+                    .map(|(_, rate)| *rate as f64)
+                    .sum(),
+            ),
+            Resource::Ocean(id) => planets
+                .into_iter()
+                .any(|p| p.get_theme().water_item_id == id),
+        }
+    }
+    fn is_vein(&self) -> bool {
+        matches!(self.resource, Resource::Vein(_))
+    }
+}
+
+/// How much is known about a system; what comes later costs more.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Level {
+    /// The star itself.
+    Star,
+    /// Planets, moons and rotation.
+    Planets,
+    Position,
+    Themes,
+    /// Amounts, but only the most that real veins can have.
+    Bounds,
+    Exact,
+}
+
+impl PlanetSpec {
+    fn meets(&self, planet: &Planet, level: Level) -> bool {
+        match level {
+            Level::Planets => {
+                (!self.tidal || planet.is_tidal_locked())
+                    && (self.themes.is_empty()
+                        || self
+                            .themes
+                            .iter()
+                            .any(|t| is_giant_theme(*t) == planet.is_gas_giant()))
+            }
+            Level::Themes => {
+                self.meets(planet, Level::Planets)
+                    && (self.themes.is_empty() || self.themes.contains(&planet.get_theme().id))
+                    && self.resources.iter().all(|n| n.may_be_on(planet))
+            }
+            Level::Bounds => {
+                self.meets(planet, Level::Themes)
+                    && self
+                        .resources
+                        .iter()
+                        .all(|n| n.on(std::iter::once(planet), true))
+            }
+            Level::Exact => {
+                self.meets(planet, Level::Bounds)
+                    && self
+                        .resources
+                        .iter()
+                        .filter(|n| n.is_vein())
+                        .all(|n| n.on(std::iter::once(planet), false))
+            }
+            Level::Star | Level::Position => true,
+        }
+    }
+}
+
+fn is_giant_theme(id: i32) -> bool {
+    matches!(id, 2..=5 | 21)
+}
+
+/// Gives each wanted planet a different real one.
+fn assign_planets(specs: &[PlanetSpec], planets: &[Planet], level: Level) -> bool {
+    fn next(
+        specs: &[PlanetSpec],
+        planets: &[Planet],
+        level: Level,
+        taken: &mut Vec<usize>,
+        known: &mut [[Option<bool>; MOST_PLANETS]],
+    ) -> bool {
+        let i = taken.len();
+        let Some(spec) = specs.get(i) else {
+            return true;
+        };
+        for (j, planet) in planets.iter().enumerate() {
+            if taken.contains(&j) {
+                continue;
+            }
+            if let Some(giant) = spec.around {
+                if planet.get_orbit_around() != Some(taken[giant]) {
+                    continue;
+                }
+            }
+            if !*known[i][j].get_or_insert_with(|| spec.meets(planet, level)) {
+                continue;
+            }
+            taken.push(j);
+            if next(specs, planets, level, taken, known) {
+                return true;
+            }
+            taken.pop();
+        }
+        false
+    }
+    if specs.is_empty() {
+        return true;
+    }
+    if specs.len() > planets.len() {
+        return false;
+    }
+    next(
+        specs,
+        planets,
+        level,
+        &mut Vec::with_capacity(specs.len()),
+        &mut [[None; MOST_PLANETS]; MOST_PLANETS],
+    )
+}
+const MOST_PLANETS: usize = 6;
+
+impl SystemSpec {
+    fn needs(&self) -> impl Iterator<Item = &Need> {
+        self.resources
+            .iter()
+            .chain(self.planets.iter().flat_map(|p| p.resources.iter()))
+    }
+    /// Is there anything to check at this level?
+    fn has(&self, level: Level) -> bool {
+        match level {
+            Level::Star => true,
+            Level::Planets => {
+                self.planet_count > 0
+                    || self.in_dyson > 0
+                    || self.tidal > 0
+                    || !self.planets.is_empty()
+            }
+            Level::Position => {
+                self.min_distance > 0.0 || self.max_distance.is_some() || self.max_hives.is_some()
+            }
+            Level::Themes => {
+                self.needs().next().is_some() || self.planets.iter().any(|p| !p.themes.is_empty())
+            }
+            Level::Bounds => self
+                .needs()
+                .any(|n| !matches!(n.resource, Resource::Ocean(_))),
+            Level::Exact => self.needs().any(|n| n.is_vein()),
+        }
+    }
+
+    /// Everything of the levels before is already known to be right.
+    fn meets(&self, sp: &StarWithPlanets, level: Level) -> bool {
+        let star = &sp.star;
+        match level {
+            Level::Star => {
+                (self.stars.is_empty() || self.stars.contains(&StarKind::of(star)))
+                    && (self.luminosity <= 0.0
+                        // Both rounded to what the game shows.
+                        || star.get_luminosity() >= self.luminosity as f32)
+                    && (self.dyson_radius <= 0.0
+                        || star.get_dyson_radius() as f64
+                            >= (self.dyson_radius * METERS_PER_AU).round())
+            }
+            Level::Planets => {
+                let planets = sp.get_planets();
+                let n = planets.len();
+                n >= self.planet_count
+                    && (!self.exact_count || self.planet_count == 0 || n == self.planet_count)
+                    && (self.tidal == 0
+                        || planets.iter().filter(|p| p.is_tidal_locked()).count() >= self.tidal)
+                    && (self.in_dyson == 0 || {
+                        let radius = star.get_dyson_radius() as f32;
+                        planets
+                            .iter()
+                            .filter(|p| p.get_sun_distance() * (METERS_PER_AU as f32) < radius)
+                            .count()
+                            >= self.in_dyson
+                    })
+                    && assign_planets(&self.planets, planets, level)
+            }
+            Level::Position => {
+                let distance = star.get_position().magnitude();
+                distance >= self.min_distance
+                    && self.max_distance.map_or(true, |most| distance <= most)
+                    && self
+                        .max_hives
+                        .map_or(true, |most| star.get_initial_hive_count() <= most)
+            }
+            Level::Themes => {
+                let planets = sp.get_planets();
+                self.resources
+                    .iter()
+                    .all(|n| planets.iter().any(|p| n.may_be_on(p)))
+                    && assign_planets(&self.planets, planets, level)
+            }
+            Level::Bounds | Level::Exact => {
+                let planets = sp.get_planets();
+                let bound = level == Level::Bounds;
+                self.resources
+                    .iter()
+                    .filter(|n| bound || n.is_vein())
+                    .all(|n| n.on(planets.iter(), bound))
+                    && (!self.planets.iter().any(|p| !p.resources.is_empty())
+                        || assign_planets(&self.planets, planets, level))
+            }
+        }
+    }
+}
+
+// ---------- the galaxy ----------
+
+/// Gives every card as many different stars as it asks for. `None` = there are
+/// not enough of them.
+fn assign_stars(cards: &[(u64, usize)]) -> Option<Vec<Vec<usize>>> {
+    const FREE: usize = usize::MAX;
+    fn place(card: usize, cards: &[(u64, usize)], owner: &mut [usize; 64], seen: &mut u64) -> bool {
+        loop {
+            let options = cards[card].0 & !*seen;
+            if options == 0 {
+                return false;
+            }
+            let star = options.trailing_zeros() as usize;
+            *seen |= 1 << star;
+            if owner[star] == FREE || place(owner[star], cards, owner, seen) {
+                owner[star] = card;
+                return true;
+            }
+        }
+    }
+    if cards
+        .iter()
+        .any(|(mask, n)| (mask.count_ones() as usize) < *n)
+    {
+        return None;
+    }
+    let mut owner = [FREE; 64];
+    for (card, (_, count)) in cards.iter().enumerate() {
+        for _ in 0..*count {
+            if !place(card, cards, &mut owner, &mut 0) {
+                return None;
+            }
+        }
+    }
+    let mut taken = vec![vec![]; cards.len()];
+    for (star, card) in owner.into_iter().enumerate() {
+        if card != FREE {
+            taken[card].push(star);
+        }
+    }
+    Some(taken)
+}
+
+fn bits(mask: u64) -> impl Iterator<Item = usize> {
+    (0..64).filter(move |i| mask & (1 << i) != 0)
+}
+
+#[derive(Debug, Clone)]
+pub struct Query {
+    cards: Vec<SystemCard>,
+    /// Cheap checks in the order in which they pay off.
+    levels: Vec<Level>,
+}
+
+/// One galaxy while it is being searched.
+struct Search<'q, 'g> {
+    query: &'q Query,
+    galaxy: Galaxy<'g>,
+    /// For every variant of every card the stars that still can be it.
+    masks: Vec<Vec<u64>>,
+    placed: bool,
+    /// So many stars have the climate of their planets decided.
+    decided: usize,
+}
+
+impl Query {
+    pub fn new(mut cards: Vec<SystemCard>) -> Self {
+        for card in &mut cards {
+            if card.start {
+                card.count = 1;
+            }
+        }
+        let near = cards
+            .iter()
+            .flat_map(|c| &c.variants)
+            .any(|v| v.min_distance > 0.0 || v.max_distance.is_some());
+        let levels = if near {
+            // Fewer stars are left for the more costly planets.
+            [
+                Level::Star,
+                Level::Planets,
+                Level::Position,
+                Level::Themes,
+                Level::Bounds,
+            ]
+        } else {
+            [
+                Level::Star,
+                Level::Planets,
+                Level::Themes,
+                Level::Position,
+                Level::Bounds,
+            ]
+        }
+        .into_iter()
+        .filter(|l| cards.iter().flat_map(|c| &c.variants).any(|v| v.has(*l)))
+        .collect();
+        Self { cards, levels }
+    }
+
+    /// Does the galaxy have all the systems?
+    pub fn found(&self, seed: i32, game_desc: &GameDesc) -> bool {
+        let habitable_count = Cell::new(0_i32);
+        let mut search = Search::new(self, seed, game_desc, &habitable_count);
+        for level in &self.levels {
+            search.narrow(*level);
+            if assign_stars(&search.wanted()).is_none() {
+                return false;
+            }
+        }
+        search.confirm()
+    }
+
+    /// All systems that are what the cards ask for, whether or not the galaxy
+    /// has everything.
+    pub fn matches(&self, seed: i32, game_desc: &GameDesc) -> Vec<CardMatch> {
+        let habitable_count = Cell::new(0_i32);
+        let mut search = Search::new(self, seed, game_desc, &habitable_count);
+        for level in &self.levels {
+            search.narrow(*level);
+        }
+        search.narrow(Level::Exact);
+        let wanted = search.wanted();
+        let taken = assign_stars(&wanted).unwrap_or_else(|| vec![vec![]; wanted.len()]);
+        wanted
+            .into_iter()
+            .zip(taken)
+            .map(|((mask, _), taken)| CardMatch {
+                all: bits(mask).collect(),
+                taken,
+            })
+            .collect()
+    }
+}
+
+impl<'q, 'g> Search<'q, 'g> {
+    fn new(
+        query: &'q Query,
+        seed: i32,
+        game_desc: &'g GameDesc,
+        habitable_count: &'g Cell<i32>,
+    ) -> Self {
+        let everywhere = u64::MAX >> (64 - game_desc.star_count);
+        Self {
+            query,
+            galaxy: Galaxy {
+                seed,
+                stars: create_stars(seed, game_desc, habitable_count),
+            },
+            masks: query
+                .cards
+                .iter()
+                .map(|c| vec![if c.start { 1 } else { everywhere & !1 }; c.variants.len()])
+                .collect(),
+            placed: false,
+            decided: 0,
+        }
+    }
+
+    /// Stars for each card and how many it needs.
+    fn wanted(&self) -> Vec<(u64, usize)> {
+        self.masks
+            .iter()
+            .zip(&self.query.cards)
+            .map(|(variants, card)| (variants.iter().fold(0, |a, b| a | b), card.count))
+            .collect()
+    }
+
+    /// Generates what the level needs to know about a star.
+    fn prepare(&mut self, star: usize, level: Level) {
+        match level {
+            Level::Position | Level::Bounds if !self.placed => {
+                place_stars(self.galaxy.seed, &self.galaxy.stars);
+                self.placed = true;
+            }
+            Level::Themes => {
+                // How many planets have life so far decides about the next one,
+                // so the stars must come one after another.
+                while self.decided <= star {
+                    for planet in self.galaxy.stars[self.decided].get_planets() {
+                        planet.get_climate();
+                    }
+                    self.decided += 1;
+                }
+                // Planets of one star never share a type: the order matters.
+                self.galaxy.stars[star].load_planets();
+            }
+            _ => {}
+        }
+    }
+
+    fn narrow(&mut self, level: Level) {
+        let query = self.query;
+        for (c, card) in query.cards.iter().enumerate() {
+            for (v, spec) in card.variants.iter().enumerate() {
+                if !spec.has(level) {
+                    continue;
+                }
+                for star in bits(self.masks[c][v]) {
+                    self.prepare(star, level);
+                    if !spec.meets(&self.galaxy.stars[star], level) {
+                        self.masks[c][v] &= !(1 << star);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Generates real veins, but no more than it takes to be sure.
+    fn confirm(&mut self) -> bool {
+        let query = self.query;
+        let mut sure = vec![0_u64; query.cards.len()];
+        loop {
+            let Some(taken) = assign_stars(&self.wanted()) else {
+                return false;
+            };
+            let mut failed = false;
+            'cards: for (c, stars) in taken.into_iter().enumerate() {
+                for star in stars {
+                    if sure[c] & (1 << star) != 0 {
+                        continue;
+                    }
+                    let mut good = false;
+                    for (v, spec) in query.cards[c].variants.iter().enumerate() {
+                        let mask = &mut self.masks[c][v];
+                        if *mask & (1 << star) == 0 {
+                            continue;
+                        }
+                        if !spec.has(Level::Exact)
+                            || spec.meets(&self.galaxy.stars[star], Level::Exact)
+                        {
+                            good = true;
+                            break;
+                        }
+                        *mask &= !(1 << star);
+                    }
+                    if good {
+                        sure[c] |= 1 << star;
+                    } else {
+                        failed = true;
+                        break 'cards;
+                    }
+                }
+            }
+            if !failed {
+                return true;
+            }
+        }
+    }
+}

@@ -106,6 +106,24 @@ const lower = (name: string) =>
 const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 const withArticle = (s: string) =>
     `${/^[aeio]/i.test(s) || /^[FM] /.test(s) ? "an" : "a"} ${s}`
+/** "3,210,000" */
+const whole = (n: number) => Math.round(n).toLocaleString("en-US")
+/** Only the first two digits of a guess mean something. */
+const roughly = (n: number) => {
+    const size = 10 ** Math.max(0, Math.floor(Math.log10(n)) - 1)
+    return whole(Math.round(n / size) * size)
+}
+const percent = (n: number) =>
+    `${n && n < 1 ? n.toFixed(2) : n < 10 ? n.toFixed(1) : Math.floor(n)}%`
+function timeText(seconds: number): string {
+    if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`
+    const minutes = Math.round(seconds / 60)
+    if (minutes < 60) return `${minutes} min`
+    const hours = Math.round(minutes / 60)
+    if (minutes < 600)
+        return `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+    return hours < 48 ? `${hours} h` : `${Math.round(hours / 24)} days`
+}
 /** "1 planet", "3 planets" */
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`
 
@@ -127,12 +145,15 @@ const systemTitle = (s: SystemFacts) =>
 const countedTitle = (s: SystemFacts) =>
     `${s.count > 1 ? `${s.count}× ` : ""}${systemTitle(s)}`
 
-const wishText = (wanted: Wish[]) =>
+/** `veins` = amounts are numbers of veins: resources are infinite. */
+const wishText = (wanted: Wish[], veins: boolean) =>
     listAnd(
         wanted.map(([key, n]) => {
             const { unit } = resourceInfo(key)
             const name = resourceText(key)
             if (!n) return name
+            if (veins && unit === "ore")
+                return `${plural(n, "vein")} of ${name}`
             const amount = writeAmount(n, unit, amounts)
             return unit === "/s" ? `${amount} of ${name}` : `${amount} ${name}`
         }),
@@ -153,7 +174,7 @@ function planetText(p: PlanetFacts): string {
           : p.giant
             ? listOr(p.kinds.map((k) => lower(kinds[k])))
             : `${listOr(p.kinds.map((k) => (kindOf(k).giant ? lower(kinds[k]) : kinds[k])))} planet`
-    const on = wishText(p.wanted)
+    const on = wishText(p.wanted, p.veins)
     return `${withArticle(`${p.tidal ? "tidally locked " : ""}${noun}`)}${on ? ` with ${on}` : ""}${moonsText(p)}`
 }
 function cardText(c: CardFacts): string {
@@ -185,7 +206,8 @@ function cardText(c: CardFacts): string {
         parts.push(
             `${c.exactPlanets ? "exactly" : "at least"} ${plural(c.planets, "planet")}`,
         )
-    if (c.wanted.length) parts.push(`${wishText(c.wanted)} somewhere in it`)
+    if (c.wanted.length)
+        parts.push(`${wishText(c.wanted, c.veins)} somewhere in it`)
     parts.push(...eachOnce(c.described.map(planetText)))
     const m = c.more
     if (m.luminosity) parts.push(`luminosity of at least ${m.luminosity}`)
@@ -402,6 +424,7 @@ export const en = {
     top: {
         systems: "Systems",
         galaxy: "Galaxy",
+        results: "Results",
         saved: "Saved",
         stars: "Stars",
         resources: "Resources",
@@ -438,12 +461,9 @@ export const en = {
         addSystem: "Add system",
         starting: "Starting system",
         saved: "Saved",
-        rarity: "How rare it is and how long a search takes",
-        rarityLater: "shown here once the search is connected",
-        search: "Start search",
-        searchLater: "Not in this preview yet",
-        searchWhy:
-            "This is a preview of the cards. The search comes in a later step.",
+        /** Said on a card about the shown galaxy. */
+        notHere: "not in this galaxy",
+        andMore: (n: number) => `and ${n} more`,
         emptyTitle: "What should the seed contain?",
         empty: "Add a system, then pick its star, distance, resources and planets.",
         openSaved: "Open a saved galaxy",
@@ -490,6 +510,8 @@ export const en = {
         any: "any amount",
         hint: "At least this much, for example 800k or 1.5M",
         hintPerSecond: "At least this much per second, for example 2.5",
+        hintVeins:
+            "At least this many veins, for example 200. With infinite resources only their number matters.",
         label: (key: ResourceKey) => `Least amount of ${resources[key]}`,
     },
 
@@ -598,6 +620,80 @@ export const en = {
         ocean: "ocean",
         /** With infinite resources only the number of veins matters. */
         veins: (n: number) => plural(n, "vein"),
+    },
+
+    search: {
+        start: "Start search",
+        startNew: "Start a new search",
+        all: "All 100 million seeds",
+        goOn: "Continue search",
+        results: "Show results",
+        stop: "Stop",
+        /** Under the button; `share` = percent of all seeds. */
+        brief: (found: number, share: number) =>
+            `${whole(found)} found, ${percent(share)} checked`,
+        /** Why it cannot start. */
+        blocked: {
+            empty: "Add a system first, so that there is something to look for.",
+            impossible:
+                "One of the cards is marked as impossible: no galaxy has such a system. Change it first.",
+        },
+
+        rarity: "How rare it is",
+        noRarity: "shown once there is something to look for",
+        measuring: "trying random seeds…",
+        /** `one` = one seed in so many; null = none of the tried ones. */
+        odds: (one: number | null, tried: number) =>
+            one === null
+                ? `None of ${roughly(tried)} seeds tried so far`
+                : one < 1.05
+                  ? "Almost every seed has this"
+                  : one < 10
+                    ? `About ${Math.round(100 / one)}% of seeds`
+                    : `About 1 in ${roughly(one)} seeds`,
+        /** `rest` = some seeds have already been checked. */
+        takes: (seconds: number, rest: boolean) =>
+            `${rest ? "The rest takes" : "All 100 million take"} about ${timeText(seconds)}`,
+
+        found: (n: number) => (n ? `${whole(n)} found` : "Nothing found yet"),
+        running: "Searching.",
+        paused: "Stopped.",
+        finished: "Finished.",
+        full: (n: number) =>
+            `Stopped at ${whole(n)}. Continue for more, or make the cards stricter.`,
+        broken: "The search failed and stopped. Continue tries it again.",
+        checked: (n: number, share: number) =>
+            `${whole(n)} seeds checked, ${percent(share)} of all.`,
+        outdated:
+            "The cards on the left have changed since. This is what was found for the old ones.",
+        nothingYet: "Galaxies appear here as soon as they are found.",
+        nothing: "Continue the search, or ask for less.",
+        copy: "Copy seeds",
+        copied: "Copied",
+        /** A found system. */
+        star: (star: StarKind, distance: number) =>
+            `${stars[star].name}, ${distance} ly`,
+        emptyTitle: "No search yet",
+        empty: "Describe systems on the cards, then start the search. Found galaxies appear here.",
+
+        howFar: "Progress",
+        again: "Start over",
+        speed: "Seeds per second",
+        perSecond: whole,
+        left: "Time left",
+        time: timeText,
+        power: "Processor",
+        threads: "Threads",
+        threadsTop: "Your processor has no more threads.",
+        threadsHint: (n: number) =>
+            `Your processor has ${n}. Fewer threads leave more power for other programs.`,
+        howTitle: "How it searches",
+        how: "It goes through the seeds from 0 up on your computer; nothing is sent anywhere. Amounts are the real ones, the same that the Galaxy page shows. You can stop at any time, close the page and continue later from the same place.",
+
+        previous: "Previous found galaxy",
+        next: "Next found galaxy",
+        position: (n: number, of: number) =>
+            `${whole(n)} of ${whole(of)} found`,
     },
 
     saved: {

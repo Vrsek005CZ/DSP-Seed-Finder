@@ -1,6 +1,7 @@
 // One generated galaxy: what is in it and what is chosen on its map.
 import { batch, createSignal } from "solid-js"
-import GalaxyWorker from "./galaxy.worker?worker"
+import { makeAsker } from "./asker"
+import type { CardMatch, Query } from "./core"
 import {
     KindId,
     PLANET_KINDS,
@@ -83,7 +84,7 @@ const REMNANTS: Record<string, StarKind> = {
     BlackHole: "blackHole",
 }
 
-const starKind = (s: Star): StarKind =>
+export const starKind = (s: Pick<Star, "type" | "spectr">): StarKind =>
     REMNANTS[s.type] ??
     (s.type === ("GiantStar" as Star["type"])
         ? GIANT_STARS[s.spectr]!
@@ -184,7 +185,7 @@ export function choose(i: number) {
     })
 }
 
-let worker: Worker | null = null
+const ask = makeAsker()
 let waiting: Wish | null = null
 
 function show(g: MapGalaxy) {
@@ -200,27 +201,19 @@ function show(g: MapGalaxy) {
     })
 }
 
-function work() {
-    const wish = waiting!
-    waiting = null
+async function work() {
     setBusy(true)
-    const w = (worker ??= new GalaxyWorker())
-    const done = (raw: Galaxy | null) => {
-        w.onmessage = w.onerror = null
-        if (!raw) {
-            // It may be broken for good.
-            w.terminate()
-            worker = null
-        }
+    let wish: Wish
+    let raw: Galaxy | null
+    do {
+        wish = waiting!
+        waiting = null
+        raw = await ask<Galaxy>({ type: "galaxy", ...wish })
         // Only the last wish matters.
-        if (waiting) return work()
-        setBusy(false)
-        if (raw) show(readGalaxy(raw, wish))
-        else setFailed(true)
-    }
-    w.onmessage = (e: MessageEvent<Galaxy | null>) => done(e.data)
-    w.onerror = () => done(null)
-    w.postMessage(wish)
+    } while (waiting)
+    setBusy(false)
+    if (raw) show(readGalaxy(raw, wish))
+    else setFailed(true)
 }
 
 /** Nothing happens if that galaxy is already here. */
@@ -237,6 +230,21 @@ export function generateGalaxy(wish: Wish) {
     }
     waiting = wish
     if (!busy()) work()
+}
+
+// ---------- the cards in this galaxy ----------
+
+/** For each card the stars that are what it asks for; null = not known yet. */
+const [matches, setMatches] = createSignal<CardMatch[] | null>(null)
+export { matches }
+let lastMatch = 0
+
+export async function matchCards(g: MapGalaxy, query: Query) {
+    const mine = ++lastMatch
+    setMatches(null)
+    if (!query.cards.length) return
+    const found = await ask<CardMatch[]>({ type: "match", seed: g.seed, query })
+    if (mine === lastMatch) setMatches(found)
 }
 
 // ---------- the seed ----------

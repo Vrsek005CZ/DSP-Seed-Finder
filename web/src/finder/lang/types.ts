@@ -21,6 +21,8 @@ export interface PlanetFacts {
     anyGiant: boolean
     tidal: boolean
     wanted: Wish[]
+    /** Amounts of ores are numbers of veins, because resources are infinite. */
+    veins: boolean
     /** Moons that must be something, */
     moons: PlanetFacts[]
     /** and the number of those that can be anything. */
@@ -43,6 +45,7 @@ export interface CardFacts extends SystemFacts {
     exactPlanets: boolean
     /** Resources anywhere in the system. */
     wanted: Wish[]
+    veins: boolean
     described: PlanetFacts[]
     more: MoreConditions
 }

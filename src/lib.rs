@@ -2,12 +2,14 @@
 
 mod data;
 mod rules;
+mod systems;
 mod transform_rules;
 mod worldgen;
 
 use data::game_desc::GameDesc;
 use serde::Serialize;
 use std::cell::Cell;
+use systems::Query;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 use worldgen::galaxy_gen::{create_galaxy, find_stars};
@@ -44,6 +46,40 @@ pub fn searchStar(
         .filter(|&i| (star_indexes & (1_u64 << i)) != 0)
         .collect();
     serde_wasm_bindgen::to_value(&indexes)
+}
+
+/// Looks for galaxies that have all the systems described by cards.
+#[wasm_bindgen]
+pub struct SystemFinder {
+    game_desc: GameDesc,
+    query: Query,
+}
+
+#[wasm_bindgen]
+impl SystemFinder {
+    #[wasm_bindgen(constructor)]
+    #[allow(non_snake_case)]
+    pub fn new(
+        gameDesc: JsValue,
+        cards: JsValue,
+    ) -> Result<SystemFinder, serde_wasm_bindgen::Error> {
+        Ok(Self {
+            game_desc: serde_wasm_bindgen::from_value(gameDesc)?,
+            query: Query::new(serde_wasm_bindgen::from_value(cards)?),
+        })
+    }
+
+    /// Seeds with all the systems among `count` seeds beginning with `first`.
+    pub fn search(&self, first: i32, count: i32) -> Vec<i32> {
+        (first..first + count)
+            .filter(|&seed| self.query.found(seed, &self.game_desc))
+            .collect()
+    }
+
+    /// For each card the stars of this galaxy that are what it asks for.
+    pub fn matches(&self, seed: i32) -> Result<JsValue, serde_wasm_bindgen::Error> {
+        serde_wasm_bindgen::to_value(&self.query.matches(seed, &self.game_desc))
+    }
 }
 
 #[wasm_bindgen]

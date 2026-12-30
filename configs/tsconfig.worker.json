@@ -16,6 +16,7 @@
         "../**/enums.ts",
         "../**/types.d.ts",
         "../**/exporter/common.ts",
-        "../web/src/linguiCore.ts"
+        "../web/src/linguiCore.ts",
+        "../web/src/finder/core.ts"
     ]
 }

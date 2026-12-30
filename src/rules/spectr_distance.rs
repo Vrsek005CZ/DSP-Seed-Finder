@@ -39,7 +39,7 @@ impl Rule for RuleSpectrDistance {
                     sp2.star.index != star.index
                         && self
                             .distance_condition
-                            .eval(star.position.distance_from(&sp2.star.position) as f32)
+                            .eval(star.get_position().distance_from(&sp2.star.get_position()) as f32)
                 })
                 .count();
             self.count_condition.eval(count as f32)

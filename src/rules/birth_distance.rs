@@ -18,7 +18,7 @@ impl Rule for RuleBirthDistance {
 
     fn evaluate(&self, galaxy: &Galaxy, evaluation: &Evaluation) -> u64 {
         evaluate_safe!(galaxy, evaluation, |sp| {
-            self.condition.eval(sp.star.position.magnitude() as f32)
+            self.condition.eval(sp.star.get_position().magnitude() as f32)
         })
     }
 }

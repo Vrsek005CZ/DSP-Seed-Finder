@@ -77,7 +77,11 @@ import {
     Stepper,
     useWidth,
 } from "./controls"
+import type { CardMatch } from "./core"
+import { choose, galaxy, matches } from "./galaxy"
 import { GalaxyPage, StarPanel } from "./GalaxyPage"
+import { found, isImpossible, run } from "./search"
+import { ResultsPage, SearchBox, SearchPanel } from "./Results"
 import { MessageBar, SaveBox, SavedHelp, SavedPage } from "./Saved"
 import { Sky } from "./Sky"
 import { PlanetPicture, StarPicture, SystemDrawing } from "./SystemDrawing"
@@ -250,7 +254,32 @@ const AddSystem: Component = () => (
     </Menu>
 )
 
+/** Where in the shown galaxy the system of a card is. */
+const FoundHere: Component<{ match: CardMatch }> = (props) => {
+    const MOST = 3
+    // Its own system first, then others that would do as well.
+    const stars = () => [...new Set([...props.match.taken, ...props.match.all])]
+    return (
+        <p class="cd-at">
+            <Show when={stars().length} fallback={t().left.notHere}>
+                <For each={stars().slice(0, MOST)}>
+                    {(i) => (
+                        <button type="button" onClick={() => choose(i)}>
+                            {galaxy()?.stars[i]?.name}
+                        </button>
+                    )}
+                </For>
+                <Show when={stars().length > MOST}>
+                    <span>{t().left.andMore(stars().length - MOST)}</span>
+                </Show>
+            </Show>
+        </p>
+    )
+}
+
 const CardItem: Component<{ card: Card }> = (props) => {
+    const here = () =>
+        matches()?.[state.cards.findIndex((c) => c.id === props.card.id)]
     const v = () => props.card.variants[0]!
     const keys = () => [
         ...new Set([
@@ -258,10 +287,7 @@ const CardItem: Component<{ card: Card }> = (props) => {
             ...v().slots.flatMap((s) => wantedKeys(s.wanted)),
         ]),
     ]
-    const bad = createMemo(() => {
-        const scene = sceneOf(props.card, true)
-        return props.card.variants.every((x) => problems(scene, x).length)
-    })
+    const bad = createMemo(() => isImpossible(props.card))
     return (
         <li
             class="cd"
@@ -329,6 +355,9 @@ const CardItem: Component<{ card: Card }> = (props) => {
                     </Show>
                 </span>
             </button>
+            <Show when={page() === "galaxy" && here()}>
+                {(m) => <FoundHere match={m()} />}
+            </Show>
             <button
                 type="button"
                 class="fx-x"
@@ -362,16 +391,7 @@ const Left: Component = () => (
             </ul>
             <AddSystem />
         </div>
-        <div class="fx-go">
-            <div class="rare">
-                <span>{t().left.rarity}</span>
-                <span>{t().left.rarityLater}</span>
-            </div>
-            <Btn class="hot" why={t().left.searchWhy} onClick={() => {}}>
-                <b>{t().left.search}</b>
-                <span>{t().left.searchLater}</span>
-            </Btn>
-        </div>
+        <SearchBox />
     </aside>
 )
 
@@ -1039,6 +1059,17 @@ export const Finder: Component = () => {
                     </button>
                     <button
                         type="button"
+                        classList={{ on: page() === "results" }}
+                        aria-current={page() === "results" ? "page" : undefined}
+                        onClick={() => setPage("results")}
+                    >
+                        {t().top.results}
+                        <Show when={run() && found().length}>
+                            <small class="num">{found().length}</small>
+                        </Show>
+                    </button>
+                    <button
+                        type="button"
                         classList={{ on: page() === "galaxy" }}
                         aria-current={page() === "galaxy" ? "page" : undefined}
                         onClick={() => setPage("galaxy")}
@@ -1111,6 +1142,9 @@ export const Finder: Component = () => {
                 <Left />
                 <section class="fx-mid">
                     <GalaxyPage />
+                    <Show when={page() === "results"}>
+                        <ResultsPage />
+                    </Show>
                     <Show when={page() === "saved"}>
                         <SavedPage />
                     </Show>
@@ -1147,6 +1181,9 @@ export const Finder: Component = () => {
                     <div class="fx-scroll">
                         <Show when={page() === "saved"}>
                             <SavedHelp />
+                        </Show>
+                        <Show when={page() === "results"}>
+                            <SearchPanel />
                         </Show>
                         <Show when={page() === "galaxy"}>
                             <StarPanel />

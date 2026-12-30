@@ -203,9 +203,9 @@ function replaceCards(text: string, fn: () => void) {
 
 // ---------- actions ----------
 
-export const [page, setPage] = createSignal<"cards" | "galaxy" | "saved">(
-    "cards",
-)
+export const [page, setPage] = createSignal<
+    "cards" | "results" | "galaxy" | "saved"
+>("cards")
 
 export function saveSystem(c: Card, name: string) {
     const entry = { name, card: pack(c) }

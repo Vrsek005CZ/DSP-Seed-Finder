@@ -2,6 +2,9 @@
 
 mod data;
 mod rules;
+// Used by the web version; tested here.
+#[allow(dead_code)]
+mod systems;
 mod tests;
 mod transform_rules;
 mod worldgen;

@@ -62,6 +62,7 @@ pub struct Planet<'a> {
     obliquity: OnceCell<f32>,
     eligible_for_resonance: OnceCell<bool>,
     rotation_period: OnceCell<f64>,
+    climate: OnceCell<PlanetType>,
     theme: OnceCell<&'static ThemeProto>,
     gases: OnceCell<Vec<(i32, f32)>>,
     vein_params: OnceCell<VeinParams>,
@@ -148,6 +149,7 @@ impl<'a> Planet<'a> {
             obliquity: OnceCell::new(),
             eligible_for_resonance: OnceCell::new(),
             rotation_period: OnceCell::new(),
+            climate: OnceCell::new(),
             theme: OnceCell::new(),
             gases: OnceCell::new(),
             estimated_veins: OnceCell::new(),
@@ -167,6 +169,11 @@ impl<'a> Planet<'a> {
 
     pub fn is_birth(&self) -> bool {
         self.orbit_index == 1 && self.star.is_birth() && self.has_orbit_around()
+    }
+
+    /// Index of the giant that this moon orbits.
+    pub fn get_orbit_around(&self) -> Option<usize> {
+        self.orbit_around.borrow().map(|giant| giant.index)
     }
 
     pub fn has_orbit_around(&self) -> bool {
@@ -252,6 +259,14 @@ impl<'a> Planet<'a> {
 
     fn increment_habitable_count(&self) {
         self.habitable_count.set(self.habitable_count.get() + 1);
+    }
+
+    /// Depends on how many planets before this one can have life, so the first
+    /// call must go through all stars and planets in order.
+    pub fn get_climate(&self) -> PlanetType {
+        *self
+            .climate
+            .get_or_init(|| self.get_unmodified_planet_type())
     }
 
     fn get_unmodified_planet_type(&self) -> PlanetType {
@@ -425,7 +440,7 @@ impl<'a> Planet<'a> {
                 .iter()
                 .filter(|&theme| !used_theme_ids.contains(&theme.id))
                 .collect();
-            let planet_type = self.get_unmodified_planet_type();
+            let planet_type = self.get_climate();
             let temperature_bias = self.get_temperature_bias();
             for theme in &unused_themes {
                 if self.star.is_birth() && planet_type == PlanetType::Ocean {
@@ -689,7 +704,12 @@ impl<'a> Planet<'a> {
         if vein_spot_count <= 0 {
             return 0;
         }
-        let max_group = (vein_spot_count + 1) as i64;
+        // A single group is always a single group.
+        let max_group = if vein_spot_count > 1 {
+            vein_spot_count + 1
+        } else {
+            vein_spot_count
+        } as i64;
         let is_oil = vein_type == &VeinType::Oil;
         let max_patch = if is_oil {
             1

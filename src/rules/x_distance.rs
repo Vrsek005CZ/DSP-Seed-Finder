@@ -20,14 +20,14 @@ impl Rule for RuleXDistance {
     }
 
     fn evaluate(&self, galaxy: &Galaxy, evaluation: &Evaluation) -> u64 {
-        let x_stars: Vec<&Vector3> = galaxy
+        let x_stars: Vec<Vector3> = galaxy
             .stars
             .iter()
             .filter(|sp| {
                 sp.star.star_type == StarType::BlackHole
                     || sp.star.star_type == StarType::NeutronStar
             })
-            .map(|sp| &sp.star.position)
+            .map(|sp| sp.star.get_position())
             .collect();
 
         if x_stars.is_empty() {
@@ -39,11 +39,11 @@ impl Rule for RuleXDistance {
             if self.all {
                 x_stars
                     .iter()
-                    .all(|p| self.condition.eval(star.position.distance_from(p) as f32))
+                    .all(|p| self.condition.eval(star.get_position().distance_from(p) as f32))
             } else {
                 x_stars
                     .iter()
-                    .any(|p| self.condition.eval(star.position.distance_from(p) as f32))
+                    .any(|p| self.condition.eval(star.get_position().distance_from(p) as f32))
             }
         })
     }

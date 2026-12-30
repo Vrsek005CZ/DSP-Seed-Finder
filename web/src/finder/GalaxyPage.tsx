@@ -24,6 +24,8 @@ import {
     galaxy,
     generateGalaxy,
     inside,
+    matchCards,
+    matches,
     planet,
     randomSeed,
     readSeed,
@@ -36,15 +38,15 @@ import {
 import { STARS, resourceInfo } from "./game"
 import { language, t } from "./lang"
 import { page } from "./library"
-import { formatAmount, setState, state } from "./model"
+import { INFINITE, formatAmount, setState, state } from "./model"
 import { Head, useWidth } from "./controls"
+import { FoundSteps, chooseFound } from "./Results"
+import { query } from "./search"
 import { seedSky } from "./Sky"
 import { Sprite } from "./SystemDrawing"
 import { PLANET_PAD, planetImage, starImage, starPad } from "./sprites"
 
 const RANGES: Range[] = ["system", "6", "12", "all"]
-/** Infinite resources: a vein never runs out. */
-const INFINITE = 100
 /** While a seed is being typed, nothing is generated. */
 const TYPING = 450
 
@@ -158,7 +160,11 @@ const MapBox: Component = () => {
                 const same =
                     old?.seed === g.seed && old.starCount === g.starCount
                 made.setGalaxy(g, same)
+                chooseFound(g.seed)
             }),
+        )
+        createEffect(() =>
+            made.setMarks((matches() ?? []).flatMap((m) => m.all)),
         )
         createEffect(on(star, (i) => made.choose(i), { defer: true }))
         createEffect(on(planet, (i) => made.choosePlanet(i), { defer: true }))
@@ -261,6 +267,17 @@ const Whole: Component = () => {
         galaxy()
         if (page() === "galaxy") untrack(() => generateGalaxy(w))
     })
+    createEffect(() => {
+        const [g, q] = [galaxy(), query()]
+        // The cards may ask for a galaxy that is still on its way.
+        if (
+            g &&
+            page() === "galaxy" &&
+            g.starCount === q.game.starCount &&
+            g.resources === q.game.resourceMultiplier
+        )
+            matchCards(g, q)
+    })
     return (
         <div class="gx" hidden={page() !== "galaxy"}>
             <div class="gx-top">
@@ -271,6 +288,7 @@ const Whole: Component = () => {
                 <span class="gx-busy" classList={{ on: busy() }}>
                     {t().galaxy.generating}
                 </span>
+                <FoundSteps />
             </div>
             <MapBox />
         </div>

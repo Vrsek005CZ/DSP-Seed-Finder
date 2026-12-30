@@ -18,6 +18,7 @@ import {
     Given,
     NEAR,
     Wanted,
+    countsVeins,
     formatAmount,
     parseAmount,
     toggleWanted,
@@ -121,7 +122,9 @@ export const AmountInput: Component<{
             title={
                 props.resource.unit === "/s"
                     ? t().amount.hintPerSecond
-                    : t().amount.hint
+                    : countsVeins()
+                      ? t().amount.hintVeins
+                      : t().amount.hint
             }
             aria-label={t().amount.label(props.resource.key)}
             aria-invalid={bad()}

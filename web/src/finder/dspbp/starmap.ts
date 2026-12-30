@@ -302,6 +302,8 @@ interface Dot {
     shown: boolean
     /** Only without WebGL. */
     circle: SVGElement | null
+    /** Around stars that the cards ask for. */
+    mark: SVGElement
 }
 /** One planet of the open system. */
 interface Body {
@@ -377,6 +379,7 @@ export function createStarMap(box: HTMLElement, events: MapEvents) {
     let clock = 0
     let last = 0
     let hover: number | null = null
+    let marked = new Set<number>()
     let withLines = true
     let withRare = true
 
@@ -667,6 +670,7 @@ export function createStarMap(box: HTMLElement, events: MapEvents) {
                 icons: 0,
                 shown: false,
                 circle,
+                mark: shape("circle", "mark-ring", svg),
             }
         })
         lines = constellations(g!.stars).map(([i, j]) => ({
@@ -714,9 +718,11 @@ export function createStarMap(box: HTMLElement, events: MapEvents) {
                   ? 1
                   : s.index === chosen
                     ? 2
-                    : s.kind === "blackHole" || s.kind === "neutronStar"
+                    : marked.has(s.index)
                       ? 3
-                      : null
+                      : s.kind === "blackHole" || s.kind === "neutronStar"
+                        ? 4
+                        : null
         for (const n of dots)
             n.rank =
                 first(n) ??
@@ -833,7 +839,13 @@ export function createStarMap(box: HTMLElement, events: MapEvents) {
             if (faint < 0.5) strokes.push(line)
         }
 
+        for (const n of dots) {
+            const on = marked.has(n.s.index)
+            visible(n.mark, on)
+            if (on) put(n.mark, { cx: n.sx, cy: n.sy, r: n.sr + 6 })
+        }
         const home = dots[0]!
+        visible(homeRing, !marked.has(0))
         put(homeRing, { cx: home.sx, cy: home.sy, r: home.sr + 5 })
         const sel = dots[chosen]!
         visible(ring, chosen > 0)
@@ -1561,6 +1573,12 @@ export function createStarMap(box: HTMLElement, events: MapEvents) {
         enter: () => !inside && enter(chosen),
         leave: () => leave(true),
         zoom: (f: number) => zoomAt(f, W / 2, H / 2),
+        /** Stars that the cards ask for. */
+        setMarks(stars: number[]) {
+            marked = new Set(stars)
+            if (g && !inside) sortNames()
+            redraw()
+        },
         setLines(on: boolean) {
             withLines = on
             redraw()

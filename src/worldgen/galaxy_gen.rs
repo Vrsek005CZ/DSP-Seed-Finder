@@ -192,6 +192,28 @@ fn generate_stars<'a>(
     stars
 }
 
+/// Stars without their positions, which take half of the time.
+pub fn create_stars<'a>(
+    seed: i32,
+    game_desc: &'a GameDesc,
+    habitable_count: &'a Cell<i32>,
+) -> Vec<StarWithPlanets<'a>> {
+    generate_stars(seed, game_desc, habitable_count, false)
+}
+
+/// Adds the positions.
+pub fn place_stars(seed: i32, stars: &[StarWithPlanets]) {
+    let pose_seed = DspRandom::new(seed).next_seed();
+    // The first star is the starting system, always in the middle.
+    for (sp, position) in stars
+        .iter()
+        .zip(generate_temp_poses(pose_seed, stars.len()))
+        .skip(1)
+    {
+        sp.star.set_position(position);
+    }
+}
+
 pub fn create_galaxy<'a>(
     seed: i32,
     game_desc: &'a GameDesc,

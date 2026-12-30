@@ -540,6 +540,10 @@ export const cardTitle = (c: Card, v?: Spec) =>
     t().card.title(systemFacts(c, v))
 export const distText = (v: Spec) => t().card.distance(v.minDist, v.maxDist)
 
+/** With infinite resources an ore has no amount, only a number of veins. */
+export const INFINITE = 100
+export const countsVeins = () => state.resources === INFINITE
+
 const wishes = (w: Wanted): Wish[] => wantedKeys(w).map((k) => [k, w[k]!])
 /** A planet without any wish. */
 const isPlain = (s: Slot) =>
@@ -552,6 +556,7 @@ function planetFacts(v: Spec, s: Slot): PlanetFacts {
         anyGiant: isAnyGiant(s),
         tidal: s.tidal,
         wanted: wishes(s.wanted),
+        veins: countsVeins(),
         moons: moons.filter((m) => !isPlain(m)).map((m) => planetFacts(v, m)),
         plainMoons: moons.filter(isPlain).length,
     }
@@ -570,6 +575,7 @@ function cardFacts(c: Card, v: Spec): CardFacts {
         planets: v.planets || (own.some(isPlain) ? v.slots.length : 0),
         exactPlanets: v.exactPlanets,
         wanted: wishes(Object.fromEntries(extra)),
+        veins: countsVeins(),
         described: own.filter((s) => !isPlain(s)).map((s) => planetFacts(v, s)),
         more: v.more,
     }
