@@ -1,0 +1,1063 @@
+/* Look of the dspbp seed page with its effects on: night sky behind the page,
+   light text, thin lines, DIN numbers. Values from dsp-handcraft
+   (web/next/ui/tokens.css, GPL-3.0-only), layout is our own. */
+:root {
+    color-scheme: dark;
+    --sky: #121212;
+    --panel: #1f1c19;
+    --ink: #f0ebe6;
+    --ink2: #d2ccc7;
+    --ink3: #b9b2ac;
+    --big: #f8f6f4;
+    --line: rgb(255 255 255 / 0.26);
+    --hair: rgb(255 255 255 / 0.16);
+    --dot: rgb(255 255 255 / 0.32);
+    --tint: rgb(255 255 255 / 0.1);
+    --hover: rgb(255 255 255 / 0.06);
+    --hot: #e8875f;
+    --home: #ffd76a;
+    --warn: #f0a596;
+    --font: "Segoe UI", system-ui, sans-serif;
+    --font-num: "DIN Alternate", "Bahnschrift", "Segoe UI", sans-serif;
+    --pad: 24px;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+html,
+body,
+#root {
+    margin: 0;
+    height: 100%;
+}
+body {
+    background: var(--sky);
+    color: var(--ink);
+    font: 14px/1.4 var(--font);
+    overflow: hidden;
+}
+#root {
+    display: flex;
+    flex-direction: column;
+    /* Our own stacking context, so the sky can sit behind the page. */
+    isolation: isolate;
+}
+h1,
+h2,
+h3,
+p,
+ul {
+    margin: 0;
+    padding: 0;
+    font: inherit;
+    list-style: none;
+}
+button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    transition:
+        color 0.15s var(--ease),
+        background-color 0.15s var(--ease),
+        opacity 0.15s var(--ease);
+}
+button:disabled {
+    cursor: default;
+}
+img,
+svg {
+    display: block;
+    flex: none;
+}
+:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+}
+* {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+}
+.num {
+    font-family: var(--font-num);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---------- sky ---------- */
+.fx-sky {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: var(--sky);
+}
+.fx-sky .nebula {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    transition: opacity 0.4s;
+}
+.fx-sky .nebula.baking {
+    opacity: 0 !important;
+    transition: none;
+}
+/* Quieter in the middle, where the controls are. */
+.fx-sky::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgb(18 18 18 / 0.42);
+}
+
+/* ---------- header and columns ---------- */
+.fx-top {
+    height: 48px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    padding: 0 var(--pad);
+    border-bottom: 1px solid var(--line);
+}
+.fx-top .logo {
+    margin-right: 8px;
+    overflow: visible;
+}
+.fx-top .logo ellipse {
+    fill: none;
+    stroke: var(--ink2);
+    stroke-width: 1.2;
+}
+.fx-top nav {
+    display: flex;
+    gap: 24px;
+    height: 100%;
+    margin: 0 auto 0 48px;
+    color: var(--ink3);
+}
+.fx-top nav span {
+    display: flex;
+    align-items: center;
+    opacity: 0.5;
+}
+.fx-top nav .on {
+    color: var(--ink);
+    font-weight: 600;
+    opacity: 1;
+    box-shadow: inset 0 -3px var(--ink);
+}
+.fx-top label {
+    margin-left: 22px;
+    font-size: 12px;
+    color: var(--ink2);
+}
+.fx-top select {
+    margin-left: 6px;
+    padding: 3px 4px;
+    font: 700 14px var(--font-num);
+    color: var(--ink);
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--dot);
+}
+.fx-top option {
+    background: var(--panel);
+}
+.fx-shell {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 284px minmax(0, 1fr) 324px;
+}
+.fx-left,
+.fx-mid,
+.fx-right {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+.fx-mid {
+    overflow: hidden;
+}
+.fx-left {
+    border-right: 1px solid var(--line);
+}
+.fx-right {
+    border-left: 1px solid var(--line);
+}
+.fx-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+}
+.fx-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px var(--pad) 10px;
+    font-size: 12px;
+    color: var(--ink2);
+}
+.fx-head h2 {
+    flex: none;
+    font-weight: 600;
+    color: var(--ink);
+}
+.fx-note {
+    min-width: 0;
+    color: var(--ink3);
+    text-align: right;
+}
+.fx-note button:hover,
+.pl-top button:hover,
+.ed-or button:hover {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.fx-hint {
+    padding: 0 var(--pad);
+    font-size: 13px;
+    line-height: 19px;
+    color: var(--ink2);
+}
+.fx-x {
+    position: relative;
+    width: 24px;
+    height: 24px;
+    flex: none;
+    opacity: 0.6;
+}
+.fx-x:hover {
+    opacity: 1;
+}
+.fx-x::before,
+.fx-x::after {
+    content: "";
+    position: absolute;
+    left: 6px;
+    top: 11.5px;
+    width: 12px;
+    height: 1.2px;
+    background: var(--ink2);
+    transform: rotate(45deg);
+}
+.fx-x::after {
+    transform: rotate(-45deg);
+}
+.warn {
+    color: var(--warn);
+}
+
+/* ---------- drawings ---------- */
+.dr {
+    overflow: hidden;
+}
+.dr.large {
+    overflow: visible;
+}
+.dr-star {
+    pointer-events: none;
+}
+/* Names stay readable where an orbit runs behind them. */
+.dr.large text:not(.dr-q) {
+    paint-order: stroke;
+    stroke: rgb(18 18 18 / 0.9);
+    stroke-width: 5px;
+    stroke-linejoin: round;
+}
+.dr-axis {
+    fill: none;
+    stroke: var(--ink3);
+    stroke-opacity: 0.45;
+    stroke-dasharray: 14 4 2 4;
+}
+.dr-orbit {
+    fill: none;
+    stroke: var(--ink2);
+    stroke-opacity: 0.4;
+}
+.dr-any {
+    fill: rgb(255 255 255 / 0.05);
+    stroke: var(--ink2);
+    stroke-opacity: 0.75;
+    stroke-dasharray: 3 3;
+}
+.dr-q {
+    fill: var(--ink2);
+    font-family: var(--font-num);
+    text-anchor: middle;
+}
+.dr-hit {
+    fill: transparent;
+}
+.dr-name {
+    fill: var(--ink);
+    font-size: 14px;
+    text-anchor: middle;
+}
+.dr-name.side {
+    text-anchor: start;
+}
+.dr-note {
+    fill: var(--ink3);
+    font-size: 12px;
+    text-anchor: middle;
+}
+.dr.large :is(.dr-planet, .dr-ghost, .dr-add) {
+    cursor: pointer;
+    outline: none;
+}
+.dr-ghost {
+    opacity: 0.75;
+}
+.dr-ghost:is(:hover, :focus-visible) {
+    opacity: 1;
+}
+.dr-ring {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 1.6;
+    opacity: 0;
+    transition: opacity 0.15s var(--ease);
+}
+.dr-planet:is(:hover, :focus-visible) > .dr-ring {
+    opacity: 0.45;
+}
+.dr-planet.on > .dr-ring {
+    opacity: 1;
+    stroke: var(--home);
+    stroke-width: 2;
+}
+.dr-add circle {
+    fill: rgb(18 18 18 / 0.6);
+    stroke: var(--hot);
+    stroke-width: 1.4;
+}
+.dr-add path {
+    stroke: var(--hot);
+    stroke-width: 2;
+}
+.dr-add .dr-name {
+    fill: var(--hot);
+}
+.dr-add:is(:hover, :focus-visible) circle {
+    fill: rgb(232 135 95 / 0.2);
+}
+
+/* ---------- left: cards ---------- */
+.cds {
+    padding: 0 12px;
+}
+.cd {
+    position: relative;
+    margin-bottom: 8px;
+    border: 1px solid var(--hair);
+    background: rgb(18 18 18 / 0.45);
+    transition:
+        border-color 0.15s var(--ease),
+        background-color 0.15s var(--ease);
+}
+.cd:hover {
+    border-color: var(--dot);
+}
+.cd.on {
+    border-color: var(--ink);
+    background: rgb(255 255 255 / 0.07);
+}
+.cd-open {
+    display: block;
+    width: 100%;
+    padding: 9px 11px 9px;
+    text-align: left;
+}
+.cd-t {
+    display: flex;
+    flex-direction: column;
+    padding-right: 20px;
+    line-height: 18px;
+}
+.cd-t b {
+    font-weight: 600;
+}
+.cd-t > span,
+.cd-b > span {
+    font-size: 12px;
+    color: var(--ink3);
+}
+.cd .dr {
+    width: 100%;
+    height: auto;
+}
+.cd-b {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 4px;
+}
+.cd-b img {
+    width: 20px;
+    height: 20px;
+}
+.cd-b > span {
+    margin-left: 4px;
+}
+.cd-b .warn {
+    color: var(--warn);
+}
+.cd > .fx-x {
+    position: absolute;
+    right: 4px;
+    top: 5px;
+}
+.mn {
+    position: relative;
+}
+.mn-list {
+    position: absolute;
+    z-index: 5;
+    left: 12px;
+    top: calc(100% + 4px);
+    min-width: 200px;
+    padding: 6px 0;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    box-shadow: 4px 4px 0 #000;
+}
+.mn-list button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    height: 36px;
+    padding: 0 14px;
+    text-align: left;
+}
+.mn-list button:hover {
+    background: var(--tint);
+}
+.mn-list .home {
+    width: 14px;
+    height: 14px;
+    margin: 0 6px;
+    border: 2px solid var(--home);
+    border-radius: 50%;
+}
+.mn.add {
+    padding: 0 12px 190px;
+}
+.mn.add .mn-list {
+    top: 46px;
+}
+.mn.add > button,
+.fx-add {
+    width: 100%;
+    height: 42px;
+    border: 1px dashed var(--dot);
+    color: var(--hot);
+    font-weight: 600;
+}
+.mn.add > button:hover,
+.fx-add:hover {
+    background: rgb(232 135 95 / 0.12);
+    border-color: var(--hot);
+}
+.fx-go {
+    flex: none;
+    border-top: 1px solid var(--line);
+}
+.rare {
+    display: flex;
+    flex-direction: column;
+    padding: 12px var(--pad);
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--ink3);
+}
+.rare span:first-child {
+    color: var(--ink2);
+}
+.hot {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    width: 100%;
+    height: 68px;
+    padding: 0 var(--pad);
+    text-align: left;
+    border-top: 1px solid var(--line);
+    border-bottom: 2px solid var(--hot);
+    color: var(--hot);
+}
+.hot b {
+    font-size: 18px;
+    font-weight: 600;
+}
+.hot span {
+    font-size: 12px;
+    color: var(--ink2);
+}
+.hot:disabled {
+    border-bottom-color: transparent;
+}
+.hot:disabled b {
+    color: var(--ink3);
+}
+
+/* ---------- middle: the open card ---------- */
+.ed {
+    padding-bottom: 32px;
+}
+.ed-top {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px var(--pad) 0;
+}
+.ed-top h1 {
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--big);
+}
+.ed-top h1 span {
+    margin-left: 12px;
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--ink2);
+}
+.ed-or {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px 18px;
+    font-size: 13px;
+    color: var(--ink2);
+}
+.ed-or .on {
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 4px 0 -2px var(--ink);
+}
+.ed-stage {
+    height: 264px;
+}
+.ed-say {
+    margin: 0 var(--pad);
+    padding: 10px 0 12px;
+    /* Always room for two lines: the controls below must not jump. */
+    min-height: 64px;
+    border-top: 1px solid var(--hair);
+    border-bottom: 1px solid var(--hair);
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--ink);
+}
+.ed-say.warn {
+    color: var(--warn);
+}
+.sp {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 28px;
+    padding: 0 calc(var(--pad) - 4px);
+}
+.sp h3,
+.rp h3,
+.pk h3 {
+    font-size: 12px;
+    color: var(--ink3);
+}
+.sp h3 {
+    padding-left: 4px;
+}
+.sp-g > div {
+    display: flex;
+}
+.sp-s {
+    position: relative;
+    width: 58px;
+    padding-bottom: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    font-size: 12px;
+    color: var(--ink2);
+    white-space: nowrap;
+}
+.sp-g:last-child:not(:first-child) .sp-s {
+    width: 78px;
+}
+.sp-s:hover {
+    background: var(--hover);
+}
+.sp-s.on {
+    color: var(--ink);
+    font-weight: 600;
+    background: var(--tint);
+    box-shadow: inset 0 -2px var(--ink);
+}
+
+.rl {
+    position: relative;
+    height: 46px;
+    margin: 0 calc(var(--pad) + 12px);
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+}
+.rl-line,
+.rl-span {
+    position: absolute;
+    top: 14px;
+    height: 1px;
+}
+.rl-line {
+    left: 0;
+    right: 0;
+    background: var(--dot);
+}
+.rl-span {
+    top: 13px;
+    height: 3px;
+    background: var(--ink);
+}
+.rl-tick {
+    position: absolute;
+    top: 10px;
+    width: 1px;
+    height: 9px;
+    background: var(--dot);
+}
+.rl-tick span {
+    position: absolute;
+    top: 14px;
+    left: 0;
+    transform: translateX(-50%);
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--ink3);
+}
+.rl-knob {
+    position: absolute;
+    top: 6px;
+    width: 17px;
+    height: 17px;
+    margin-left: -8.5px;
+    border-radius: 50%;
+    background: var(--ink);
+    border: 3px solid var(--sky);
+    box-shadow: 0 0 0 1.5px var(--ink);
+}
+.rl-knob.lo.off {
+    background: var(--home);
+    box-shadow: 0 0 0 1.5px var(--home);
+}
+
+.rp {
+    padding: 0 var(--pad);
+}
+.rp-group {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    align-items: start;
+    padding: 4px 0;
+}
+.rp-group + .rp-group {
+    border-top: 1px solid var(--hair);
+}
+.rp h3 {
+    padding-top: 9px;
+}
+/* Three gases and two oceans fit on one line. */
+.rp:not(.compact) {
+    display: grid;
+    grid-template-columns: 3.45fr 2.2fr;
+    column-gap: 24px;
+}
+.rp:not(.compact) :is(.common, .rare) {
+    grid-column: 1 / -1;
+}
+.rp-items {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+    gap: 2px 4px;
+}
+.rp-item {
+    position: relative;
+    min-height: 38px;
+}
+.rp-item > button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: 38px;
+    padding: 0 6px;
+    font-size: 13px;
+    text-align: left;
+    color: var(--ink2);
+}
+.rp-item > button:hover:enabled {
+    background: var(--hover);
+}
+.rp-item img {
+    width: 26px;
+    height: 26px;
+    opacity: 0.75;
+    transition: opacity 0.15s var(--ease);
+}
+.rp-item span {
+    line-height: 15px;
+}
+.rp-item.on {
+    background: var(--tint);
+    box-shadow: inset 0 -2px var(--ink);
+}
+.rp-item.on > button {
+    color: var(--ink);
+    font-weight: 600;
+}
+.rp-item.on img,
+.rp-item > button:hover:enabled img {
+    opacity: 1;
+}
+.rp-item.never:not(.on) {
+    opacity: 0.28;
+}
+.rp-item.never.on {
+    box-shadow: inset 0 -2px var(--warn);
+}
+.fx-amount {
+    width: 92px;
+    height: 22px;
+    padding: 0 4px;
+    font-size: 14px;
+    color: var(--ink);
+    background: rgb(0 0 0 / 0.35);
+    border: 0;
+    border-bottom: 1px dotted var(--dot);
+}
+.fx-amount::placeholder {
+    font: 400 12px var(--font);
+    color: var(--ink3);
+}
+.fx-amount:focus {
+    outline: none;
+    border-bottom: 1px solid var(--ink);
+}
+.fx-amount.bad {
+    border-bottom: 1px solid var(--warn);
+    color: var(--warn);
+}
+.rp-item .fx-amount {
+    display: block;
+    width: calc(100% - 46px);
+    margin: -3px 6px 7px 40px;
+}
+/* Planet panel: icons only, chosen ones listed below with amounts. */
+.rp.compact .rp-items {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+}
+.rp.compact .rp-item {
+    min-height: 0;
+}
+.rp.compact .rp-item > button {
+    width: 34px;
+    height: 34px;
+    padding: 4px;
+}
+.rp.compact .rp-item > button span {
+    display: none;
+}
+.rp-list {
+    margin-top: 6px;
+    border-top: 1px solid var(--hair);
+}
+.rp-list li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    font-size: 13px;
+}
+.rp-list img {
+    width: 24px;
+    height: 24px;
+}
+.rp-list span {
+    flex: 1;
+}
+
+.ed-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 10px var(--pad) 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--hair);
+}
+.ed-row h2 {
+    font-size: 12px;
+    font-weight: 600;
+}
+.pc {
+    display: flex;
+    gap: 28px;
+}
+.pc-n,
+.pc-m {
+    display: flex;
+    gap: 2px;
+}
+.pc button {
+    min-width: 38px;
+    height: 34px;
+    padding: 0 10px;
+    color: var(--ink2);
+}
+.pc button.num {
+    font-size: 18px;
+}
+.pc button:hover:enabled {
+    background: var(--hover);
+}
+.pc button.on {
+    color: var(--ink);
+    background: var(--tint);
+    box-shadow: inset 0 -2px var(--ink);
+}
+.pc button:not(.num).on {
+    font-weight: 600;
+}
+.pc button:disabled {
+    opacity: 0.35;
+}
+.more {
+    margin: 22px var(--pad) 0;
+    border-top: 1px solid var(--hair);
+}
+.more summary {
+    padding: 12px 0;
+    font-weight: 600;
+    cursor: pointer;
+}
+.more summary span {
+    margin-left: 10px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--ink3);
+}
+.more-g {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 0 32px;
+}
+.st {
+    display: flex;
+    align-items: center;
+    height: 38px;
+    border-bottom: 1px dotted var(--dot);
+    color: var(--ink2);
+}
+.st.on {
+    color: var(--ink);
+}
+.st-k {
+    flex: 1;
+}
+.st output {
+    width: 76px;
+    text-align: center;
+    font-size: 16px;
+}
+.st:not(.on) output {
+    font: 400 13px var(--font);
+    color: var(--ink3);
+}
+.st button {
+    width: 26px;
+    height: 26px;
+    border: 1px solid var(--hair);
+    line-height: 1;
+}
+.st button:hover:enabled {
+    border-color: var(--ink2);
+}
+.st button:disabled {
+    opacity: 0.35;
+}
+.fx-empty {
+    margin: auto;
+    width: 320px;
+    padding-top: 160px;
+    text-align: center;
+}
+.fx-empty h1 {
+    font-size: 22px;
+    font-weight: 600;
+}
+.fx-empty p {
+    margin: 8px 0 20px;
+    color: var(--ink2);
+}
+
+/* ---------- right: planet ---------- */
+.pl-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px var(--pad) 0 16px;
+}
+.pl-top b {
+    display: block;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 22px;
+}
+.pl-top button {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--ink3);
+}
+.pk {
+    padding: 0 calc(var(--pad) - 4px);
+}
+.pk h3 {
+    padding: 4px 4px 2px;
+}
+.pk-g {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px;
+    margin-bottom: 4px;
+}
+.pk-g button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 2px 0 5px;
+    font-size: 11px;
+    line-height: 13px;
+    color: var(--ink2);
+}
+.pk-g button:hover:enabled {
+    background: var(--hover);
+}
+.pk-g button.on {
+    color: var(--ink);
+    font-weight: 600;
+    background: var(--tint);
+    box-shadow: inset 0 -2px var(--ink);
+}
+.pk-g button:disabled {
+    opacity: 0.28;
+}
+.tg {
+    padding: 0 var(--pad) 32px;
+}
+.tg button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 7px 0;
+    text-align: left;
+    color: var(--ink2);
+}
+.tg button.on {
+    color: var(--ink);
+}
+.tg button:disabled {
+    opacity: 0.35;
+}
+.tg small,
+.pls small {
+    display: block;
+    font-size: 12px;
+    line-height: 15px;
+    color: var(--ink3);
+}
+.tg i {
+    position: relative;
+    flex: none;
+    width: 32px;
+    height: 18px;
+    border: 1px solid var(--dot);
+    border-radius: 9px;
+}
+.tg i::after {
+    content: "";
+    position: absolute;
+    left: 3px;
+    top: 3px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--ink3);
+    transition: transform 0.15s var(--ease);
+}
+.tg .on i {
+    background: var(--ink);
+    border-color: var(--ink);
+}
+.tg .on i::after {
+    background: var(--sky);
+    transform: translateX(14px);
+}
+.pls {
+    padding: 0 12px;
+}
+.pls button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 50px;
+    padding: 4px 12px;
+    text-align: left;
+}
+.pls button:hover {
+    background: var(--hover);
+}
+.pls button > span:first-of-type {
+    flex: 1;
+}
+.pls-i {
+    display: flex;
+}
+.pls-i img {
+    width: 22px;
+    height: 22px;
+}
+.fx-add {
+    display: block;
+    width: calc(100% - 24px);
+    margin: 8px 12px 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        transition: none !important;
+    }
+}
+@media (width < 1180px) {
+    .fx-shell {
+        grid-template-columns: 260px minmax(0, 1fr) 290px;
+    }
+}
