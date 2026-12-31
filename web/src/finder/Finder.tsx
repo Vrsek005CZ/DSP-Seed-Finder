@@ -31,6 +31,7 @@ import {
     addMoon,
     addSlot,
     addVariant,
+    cardName,
     cardTitle,
     copyCard,
     currentCard,
@@ -43,6 +44,9 @@ import {
     givenBy,
     isAnyGiant,
     isGiant,
+    linkBetween,
+    linkFacts,
+    linksOf,
     moonsOf,
     nameOn,
     newGiant,
@@ -57,6 +61,7 @@ import {
     sentence,
     setCount,
     setKinds,
+    setLink,
     setOrbit,
     setState,
     state,
@@ -312,11 +317,14 @@ const CardItem: Component<{ card: Card }> = (props) => {
                         <Show when={props.card.count > 1}>
                             <span class="num">{props.card.count}×</span>{" "}
                         </Show>
-                        {cardTitle(props.card)}
+                        {cardName(props.card)}
                     </b>
                     <Show when={!props.card.start}>
                         <span>{distText(v())}</span>
                     </Show>
+                    <For each={linkFacts(props.card)}>
+                        {(l) => <span>{t().card.link(l)}</span>}
+                    </For>
                 </span>
                 <SystemDrawing
                     card={props.card}
@@ -449,6 +457,79 @@ const StarPicker: Component<{ spec: Spec; why: Why }> = (props) => {
                 )}
             </For>
         </div>
+    )
+}
+
+/** Limits of a new distance between two systems. */
+const NEW_LINK = { minDist: 0, maxDist: 10 }
+
+/** How far the system is from those on other cards. */
+const Links: Component<{ card: Card }> = (props) => {
+    const others = () =>
+        state.cards.filter(
+            (c) => !c.start && (c.id !== props.card.id || c.count > 1),
+        )
+    const link = (c: Card) => linkBetween(props.card, c)
+    const name = (c: Card) =>
+        c.id === props.card.id ? t().editor.eachOther : cardName(c)
+    return (
+        <>
+            <Head title={t().editor.links}>
+                {others().length ? t().editor.linksHint : ""}
+            </Head>
+            <Show
+                when={others().length}
+                fallback={<p class="fx-hint">{t().editor.noLinks}</p>}
+            >
+                <div class="ln">
+                    <For each={others()}>
+                        {(c) => (
+                            <Btn
+                                on={!!link(c)}
+                                classList={{ on: !!link(c) }}
+                                onClick={() =>
+                                    setLink(c.id, link(c) ? null : NEW_LINK)
+                                }
+                            >
+                                <svg
+                                    width="26"
+                                    height="26"
+                                    viewBox="-13 -13 26 26"
+                                >
+                                    <StarPicture
+                                        stars={c.variants[0]!.stars}
+                                        r={7}
+                                    />
+                                </svg>
+                                {name(c)}
+                            </Btn>
+                        )}
+                    </For>
+                </div>
+                <For each={others()}>
+                    {(c) => (
+                        <Show when={link(c)}>
+                            {(l) => (
+                                <div class="ln-r">
+                                    <span>
+                                        <b>{name(c)}</b>
+                                        {distText(l())}
+                                    </span>
+                                    <DistanceRuler
+                                        from={name(c)}
+                                        min={l().minDist}
+                                        max={l().maxDist}
+                                        onChange={(minDist, maxDist) =>
+                                            setLink(c.id, { minDist, maxDist })
+                                        }
+                                    />
+                                </div>
+                            )}
+                        </Show>
+                    )}
+                </For>
+            </Show>
+        </>
     )
 }
 
@@ -677,6 +758,13 @@ const Editor: Component<{ card: Card; spec: Spec }> = (props) => {
                         label={t().editor.save}
                         title={t().editor.saveAs}
                         section="systems"
+                        note={
+                            linksOf(props.card).some(
+                                ({ other }) => other.id !== props.card.id,
+                            )
+                                ? t().saved.linksNote
+                                : null
+                        }
                         name={() => nameForSystem(props.card)}
                         onSave={(name) => saveSystem(props.card, name)}
                     />
@@ -734,6 +822,7 @@ const Editor: Component<{ card: Card; spec: Spec }> = (props) => {
                         })
                     }
                 />
+                <Links card={props.card} />
                 <div class="ed-row">
                     <h2>{t().editor.planets}</h2>
                     <PlanetCount spec={props.spec} why={why} />

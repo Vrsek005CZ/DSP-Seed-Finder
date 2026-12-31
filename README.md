@@ -6,7 +6,7 @@ It is a fork of [DoubleUTH/DSP-Seed-Finder](https://github.com/DoubleUTH/DSP-See
 
 ## What it does
 
-- **Systems**: a card says what a system must have: kind of star, distance from the start, amounts of resources, number of planets, and for single planets and moons their type and resources. What the game cannot generate is locked and says why.
+- **Systems**: a card says what a system must have: kind of star, distance from the start and from the systems on other cards, amounts of resources, number of planets, and for single planets and moons their type and resources. What the game cannot generate is locked and says why.
 - **Results**: how rare the cards are, how long the search takes, and what has been found. A search can be stopped at any time and goes on later from the same place.
 - **Galaxy**: map of any seed. A click on a star shows its planets and all resources, a double click opens the system.
 - **Saved**: cards and whole requests can be saved, exported and imported.

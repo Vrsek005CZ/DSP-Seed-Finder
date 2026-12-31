@@ -10,6 +10,7 @@ import type {
     CardFacts,
     Carriers,
     ImportFacts,
+    LinkFacts,
     PlanetFacts,
     PlanetRef,
     StarGroup,
@@ -179,6 +180,19 @@ function planetText(p: PlanetFacts): string {
     const on = wishText(p.wanted, p.veins)
     return `${withArticle(`${p.tidal ? "tidally locked " : ""}${noun}`)}${on ? ` with ${on}` : ""}${moonsText(p)}`
 }
+/** "within 8 ly of the start"; there is always some limit. */
+const rangeText = (min: number, max: number | null, from: string) =>
+    max === null
+        ? `more than ${min} ly from ${from}`
+        : min
+          ? `${min} to ${max} ly from ${from}`
+          : `within ${max} ly of ${from}`
+const linkText = (l: LinkFacts) =>
+    rangeText(
+        l.minDist,
+        l.maxDist,
+        l.to === null ? "each other" : `${l.many ? "each " : ""}“${l.to}”`,
+    )
 function cardText(c: CardFacts): string {
     const parts: string[] = []
     if (c.start) parts.push("The starting system")
@@ -193,17 +207,14 @@ function cardText(c: CardFacts): string {
               ? "systems"
               : "a system"
         const from =
-            c.maxDist === null
-                ? c.minDist
-                    ? `more than ${c.minDist} ly from the start`
-                    : "at any distance from the start"
-                : c.minDist
-                  ? `${c.minDist} to ${c.maxDist} ly from the start`
-                  : `within ${c.maxDist} ly of the start`
+            c.maxDist === null && !c.minDist
+                ? "at any distance from the start"
+                : rangeText(c.minDist, c.maxDist, "the start")
         parts.push(
             `${upper(many ? `${c.count} different systems: ${what}` : what)} ${from}`,
         )
     }
+    parts.push(...c.links.map(linkText))
     if (c.planets)
         parts.push(
             `${c.exactPlanets ? "exactly" : "at least"} ${plural(c.planets, "planet")}`,
@@ -273,6 +284,9 @@ const giantsNever = (what: string, only: ResourceKey[] | null) =>
         : `Giant planets ${what}.`
 const BECAUSE =
     "because every giant planet has a moon and every moon has its giant"
+
+const pair = (name: string | null) =>
+    name === null ? "Systems of this card" : `This system and “${name}”`
 
 const limits = {
     // One planet
@@ -387,6 +401,11 @@ const limits = {
         const single = most.every(([, n]) => n === 1)
         return `A galaxy${starCount ? ` of ${starCount} stars` : ""} has ${single ? "only" : "at most"} ${listAnd(names)}${others ? ", and other cards already ask for that" : ""}.`
     },
+    /** Of this card and another one; `name` = null for systems of one card. */
+    neverSoFar: (name: string | null, most: number) =>
+        `${pair(name)} are never more than ${most} ly from each other, because they are close to the start.`,
+    neverSoNear: (name: string | null, least: number) =>
+        `${pair(name)} are always at least ${least} ly from each other: one of them is close to the start and the other one far from it.`,
     oneStart:
         "A galaxy has only one starting system, and it already has a card.",
     describes: (n: number) =>
@@ -446,6 +465,10 @@ export const en = {
                 : min
                   ? `${min}–${max} ly away`
                   : `within ${max} ly`,
+        /** How far it is from systems of another card. */
+        link: linkText,
+        /** Cards that share a title. */
+        numbered: (title: string, n: number) => `${title} ${n}`,
         planets: (n: number, exact: boolean) =>
             `${n}${exact ? "" : "+"} planets`,
         locked: "tidally locked",
@@ -486,6 +509,12 @@ export const en = {
         anySelected: "Any of the selected",
         anyStar: "Any star",
         distance: "Distance from the start, light years",
+        links: "Distance from other systems, light years",
+        linksHint: "Click a system to say how far from it this one must be",
+        noLinks:
+            "There is no other system on the left yet. Once there is, you can say how far from it this one must be.",
+        /** Systems of one card. */
+        eachOther: "From each other",
         planets: "Planets in the system",
         planetCount: (n: number) => plural(n, "planet"),
         any: "Any",
@@ -503,8 +532,11 @@ export const en = {
     ruler: {
         start: "start",
         any: "any",
-        nearest: "Nearest distance from the start",
-        farthest: "Farthest distance from the start",
+        /** `from` = name of another system, null = the start. */
+        nearest: (from: string | null) =>
+            `Nearest distance: ${from ?? "from the start"}`,
+        farthest: (from: string | null) =>
+            `Farthest distance: ${from ?? "from the start"}`,
         lightYears: (n: number) => `${n} light years`,
     },
 
@@ -614,6 +646,7 @@ export const en = {
         enter: "Open the system",
         leave: "Back to the galaxy",
         resources: "In the whole system",
+        groups: { basic: "Basic", rare: "Rare", other: "Gases and oceans" },
         /** Instead of the amount of a resource that the system does not have. */
         none: "none",
         planets: "Planets",
@@ -679,6 +712,9 @@ export const en = {
         /** A found system. */
         star: (star: StarKind, distance: number) =>
             `${stars[star].name}, ${distance} ly`,
+        /** Two found systems that must be so far from each other. */
+        apart: (a: string, b: string, distance: number) =>
+            `${a} to ${b}: ${distance} ly`,
         emptyTitle: "No search yet",
         empty: "Describe systems on the cards, then start the search. Found galaxies appear here.",
 
@@ -764,6 +800,9 @@ export const en = {
         rename: "Click to rename",
         save: "Save",
         saveNote: "Kept in this browser, under Saved.",
+        /** A single system goes without the others. */
+        linksNote:
+            "Its distance from other systems is not saved with it, only with the whole galaxy.",
         replace: "Replace",
         replaceNote: "Replaces what is saved under this name.",
         /** `rate` = null for infinite resources. */

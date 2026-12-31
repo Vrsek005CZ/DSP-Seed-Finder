@@ -1,7 +1,7 @@
 // The cards in the form that the core understands.
-import { Need, PlanetSpec, Query, SystemSpec, gameDesc } from "./core"
+import { Link, Need, PlanetSpec, Query, SystemSpec, gameDesc } from "./core"
 import { ResourceKey, kindOf } from "./game"
-import { Setup, Slot, Spec, Wanted, isGiant } from "./model"
+import { Setup, Slot, Spec, Wanted, isGiant, isLimit } from "./model"
 
 /** Item ids in the game. */
 const GASES: Partial<Record<ResourceKey, number>> = {
@@ -58,11 +58,32 @@ const system = (v: Spec): SystemSpec => ({
     maxHives: v.more.hives,
 })
 
+/** Links between this card and those after it, whichever of them has them. */
+const links = (s: Setup, from: number): Link[] =>
+    s.cards.slice(from).flatMap((other, i) => {
+        const own = s.cards[from]!
+        const link =
+            own.links.find((l) => l.to === other.id) ??
+            other.links.find((l) => l.to === own.id)
+        return link && isLimit(link)
+            ? {
+                  to: from + i,
+                  minDistance: link.minDist,
+                  maxDistance: link.maxDist,
+              }
+            : []
+    })
+
 export const queryOf = (s: Setup): Query => ({
     game: gameDesc(s.starCount, s.resources),
-    cards: s.cards.map((c) => ({
-        start: c.start,
-        count: c.count,
-        variants: c.variants.map(system),
-    })),
+    cards: s.cards.map((c, i) => {
+        const some = links(s, i)
+        return {
+            start: c.start,
+            count: c.count,
+            variants: c.variants.map(system),
+            // Searches from before there were links stay the same.
+            ...(some.length ? { links: some } : {}),
+        }
+    }),
 })

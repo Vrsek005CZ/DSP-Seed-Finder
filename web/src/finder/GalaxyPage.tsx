@@ -61,9 +61,15 @@ function amountText([key, n]: Amount) {
         ? t().galaxy.veins(n)
         : formatAmount(n, unit)
 }
-/** What the whole system does not have. */
-const missing = (s: MapStar) =>
-    RESOURCES.filter((r) => !s.has.some(([key]) => key === r.key))
+/** Everything that a system can have, always in the same order. */
+const GROUPS = [
+    { name: "basic", from: ["common"] },
+    { name: "rare", from: ["rare"] },
+    { name: "other", from: ["gas", "ocean"] },
+].map(({ name, from }) => ({
+    name: name as "basic" | "rare" | "other",
+    resources: RESOURCES.filter((r) => from.includes(r.group)),
+}))
 const amountTip = (a: Amount) => `${t().resources[a[0]]}: ${amountText(a)}`
 
 // ---------- the map ----------
@@ -310,61 +316,66 @@ export const GalaxyPage: Component = () => {
 
 // ---------- the chosen system ----------
 
-/** A real system drawn like a card: planets in a row, their resources under
- *  them, moons in a column under their giant. */
+/** A real system in columns: each planet and each moon with its resources under
+ *  it. Moons follow their giant, in one frame with it. */
 const SystemPreview: Component<{ star: MapStar; width: number }> = (props) => {
     const STAR = 21
     const [PLANET, GIANT, MOON] = [11, 17, 8]
-    /** Icons side by side under a planet, their size and from one to the next.
-     *  As many as possible, but planets must not run into each other. */
+    /** Icons side by side in a column, their size and from one to the next. As
+     *  many as possible, but columns must not run into each other. */
     const ICONS = [
         [4, 16, 20],
         [3, 16, 20],
         [2, 16, 20],
         [2, 13, 15],
     ] as const
-    /** Between the icons of two planets. */
+    /** Between the icons of two columns. */
     const GAP = 14
     const Y = 66
-    const radius = (p: MapPlanet) => (p.giant ? GIANT : PLANET)
+    const TOP = Y + GIANT + 9
+    const radius = (p: MapPlanet) =>
+        p.giant ? GIANT : p.around === null ? PLANET : MOON
     const layout = createMemo(() => {
         const near = (a: MapPlanet, b: MapPlanet) => a.orbit - b.orbit
         const { planets } = props.star
-        const roots = planets.filter((p) => p.around === null).sort(near)
+        const moonsOf = (p: MapPlanet) =>
+            planets.filter((m) => m.around === p.index).sort(near)
+        const families = planets
+            .filter((p) => p.around === null)
+            .sort(near)
+            .map((p) => [p, ...moonsOf(p)])
         const fits = ICONS.map(([across, icon, pitch]) => {
             const wide = (across - 1) * pitch + icon
             const first = STAR * 2 + 18 + wide / 2
             const room = props.width - first - wide / 2 - 2
-            const step = Math.min(96, room / Math.max(1, roots.length - 1))
-            return { across, icon, pitch, first, step, gap: step - wide }
+            const step = Math.min(96, room / Math.max(1, planets.length - 1))
+            return { across, icon, pitch, wide, first, step, gap: step - wide }
         })
         const fit = fits.find((f) => f.gap >= GAP) ?? fits.at(-1)!
-        const { across, pitch, first, step } = fit
-        let height = 0
-        const list = roots.map((p, i) => {
-            const iconsAt = (y: number, of: MapPlanet) => {
-                const end = y + Math.ceil(of.has.length / across) * pitch
-                height = Math.max(height, end)
-                return end
-            }
-            let y = iconsAt(radius(p) + 7, p)
-            const moons = planets
-                .filter((m) => m.around === p.index)
-                .sort(near)
-                .map((m) => {
-                    const at = y + MOON + 7
-                    const line = [y + 1, at - MOON - 1] as const
-                    y = iconsAt(at + MOON + 6, m)
-                    return { p: m, y: at, line }
-                })
-            return { p, x: first + i * step, moons }
+        const { across, pitch, wide, first, step } = fit
+        const most = Math.max(...planets.map((p) => p.has.length), 0)
+        const bottom = TOP + Math.ceil(most / across) * pitch
+        /** Of the frame around a giant and its moons. */
+        const edge = Math.min(8, fit.gap / 2 - 1)
+        let i = 0
+        /** Where the line from the star goes on. */
+        let from = STAR + 6
+        const list = families.map((family) => {
+            const all = family.map((p) => ({ p, x: first + step * i++ }))
+            const [x, end] = [all[0]!.x, all.at(-1)!.x]
+            const line = [from, x] as const
+            const left = x - wide / 2 - edge
+            const right = end + wide / 2 + edge
+            from = all.length > 1 ? right : x
+            return { all, x, end, line, left, right }
         })
-        return { list, ...fit, height: Y + height + 6 }
+        return { list, ...fit, bottom, height: bottom + 10 }
     })
-    const arc = (x: number) => {
-        const R = x - STAR - 6
-        const a = Math.asin(Math.min(1, 50 / R))
-        const [ex, ey] = [STAR + 6 + R * Math.cos(a), Y - R * Math.sin(a)]
+    /** A part of the circle around `from` that ends at `x`. */
+    const arc = (from: number, x: number, reach: number) => {
+        const R = x - from
+        const a = Math.asin(Math.min(1, reach / R))
+        const [ex, ey] = [from + R * Math.cos(a), Y - R * Math.sin(a)]
         return `M${ex} ${ey}A${R} ${R} 0 0 1 ${x} ${Y}`
     }
     const Icons: Component<{ of: MapPlanet; y: number }> = (p) => (
@@ -420,12 +431,35 @@ const SystemPreview: Component<{ star: MapStar; width: number }> = (props) => {
             viewBox={`0 0 ${props.width} ${layout().height}`}
             onDblClick={() => map()?.enter()}
         >
-            <path
-                class="dr-axis"
-                d={`M${STAR + 6} ${Y}H${layout().list.at(-1)?.x ?? 0}`}
-            />
             <For each={layout().list}>
-                {(o) => <path class="dr-orbit" d={arc(o.x)} />}
+                {(f) => (
+                    <>
+                        <path
+                            class="dr-axis"
+                            d={`M${f.line[0]} ${Y}H${f.line[1]}`}
+                        />
+                        <path class="dr-orbit" d={arc(STAR + 6, f.x, 50)} />
+                        <Show when={f.all.length > 1}>
+                            <rect
+                                class="gx-family"
+                                x={f.left}
+                                y={Y - GIANT - 25}
+                                width={f.right - f.left}
+                                height={layout().bottom - Y + GIANT + 29}
+                                rx="4"
+                            />
+                            <path class="gx-tie" d={`M${f.x} ${Y}H${f.end}`} />
+                            <For each={f.all.slice(1)}>
+                                {(m) => (
+                                    <path
+                                        class="dr-orbit"
+                                        d={arc(f.x, m.x, 15)}
+                                    />
+                                )}
+                            </For>
+                        </Show>
+                    </>
+                )}
             </For>
             <g class="dr-star" transform={`translate(${STAR + 6} ${Y})`}>
                 <Sprite
@@ -434,35 +468,14 @@ const SystemPreview: Component<{ star: MapStar; width: number }> = (props) => {
                     pad={starPad(props.star.kind)}
                 />
             </g>
-            <For each={layout().list}>
-                {(o) => (
-                    <g transform={`translate(${o.x} ${Y})`}>
-                        <text class="dr-note" y={-radius(o.p) - 9}>
-                            {o.p.numeral}
+            <For each={layout().list.flatMap((f) => f.all)}>
+                {({ p, x }) => (
+                    <g transform={`translate(${x} ${Y})`}>
+                        <text class="dr-note" y={-radius(p) - 9}>
+                            {p.numeral}
                         </text>
-                        <Body of={o.p} r={radius(o.p)} />
-                        <Icons of={o.p} y={radius(o.p) + 7} />
-                        <For each={o.moons}>
-                            {(m) => (
-                                <>
-                                    <path
-                                        class="dr-axis"
-                                        d={`M0 ${m.line[0]}V${m.line[1]}`}
-                                    />
-                                    <g transform={`translate(0 ${m.y})`}>
-                                        <Body of={m.p} r={MOON} />
-                                        <text
-                                            class="dr-note side"
-                                            x={MOON + 7}
-                                            y="4"
-                                        >
-                                            {m.p.numeral}
-                                        </text>
-                                        <Icons of={m.p} y={MOON + 6} />
-                                    </g>
-                                </>
-                            )}
-                        </For>
+                        <Body of={p} r={radius(p)} />
+                        <Icons of={p} y={TOP - Y} />
                     </g>
                 )}
             </For>
@@ -541,6 +554,52 @@ const PlanetRow: Component<{ star: MapStar; of: MapPlanet }> = (props) => {
     )
 }
 
+/** All resources of the whole system, also those that it does not have. */
+const SystemResources: Component<{ star: MapStar }> = (props) => {
+    const amount = (key: Amount[0]) => props.star.has.find((a) => a[0] === key)
+    return (
+        <For each={GROUPS}>
+            {(g) => (
+                <>
+                    <h3 class="gx-group">{t().galaxy.groups[g.name]}</h3>
+                    <ul class="gx-has">
+                        <For each={g.resources}>
+                            {(r) => (
+                                <li classList={{ no: !amount(r.key) }}>
+                                    <i>
+                                        <img src={r.icon} alt="" />
+                                        <Show when={!amount(r.key)}>
+                                            <svg
+                                                viewBox="0 0 24 24"
+                                                aria-hidden="true"
+                                            >
+                                                <path d="M4 4L20 20M20 4L4 20" />
+                                            </svg>
+                                        </Show>
+                                    </i>
+                                    <span>
+                                        <Show
+                                            when={amount(r.key)}
+                                            fallback={<b>{t().galaxy.none}</b>}
+                                        >
+                                            {(a) => (
+                                                <b class="num">
+                                                    {amountText(a())}
+                                                </b>
+                                            )}
+                                        </Show>
+                                        {t().resources[r.key]}
+                                    </span>
+                                </li>
+                            )}
+                        </For>
+                    </ul>
+                </>
+            )}
+        </For>
+    )
+}
+
 export const StarPanel: Component = () => {
     let body!: HTMLDivElement
     const width = useWidth(() => body)
@@ -587,41 +646,7 @@ export const StarPanel: Component = () => {
                             </Show>
                         </div>
                         <Head title={t().galaxy.resources} />
-                        <ul class="gx-has">
-                            <For each={s.has}>
-                                {(a) => (
-                                    <li>
-                                        <img
-                                            src={resourceInfo(a[0]).icon}
-                                            alt=""
-                                        />
-                                        <span>
-                                            <b class="num">{amountText(a)}</b>
-                                            {t().resources[a[0]]}
-                                        </span>
-                                    </li>
-                                )}
-                            </For>
-                            <For each={missing(s)}>
-                                {(r) => (
-                                    <li class="no">
-                                        <i>
-                                            <img src={r.icon} alt="" />
-                                            <svg
-                                                viewBox="0 0 24 24"
-                                                aria-hidden="true"
-                                            >
-                                                <path d="M4 4L20 20M20 4L4 20" />
-                                            </svg>
-                                        </i>
-                                        <span>
-                                            <b>{t().galaxy.none}</b>
-                                            {t().resources[r.key]}
-                                        </span>
-                                    </li>
-                                )}
-                            </For>
-                        </ul>
+                        <SystemResources star={s} />
                         <Head title={t().galaxy.planets} />
                         <ul class="gx-planets">
                             <For each={s.planets}>

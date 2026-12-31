@@ -127,6 +127,24 @@ pub struct SystemSpec {
     pub max_hives: Option<i32>,
 }
 
+/// How far the systems of two cards are from each other: this is true about
+/// each system of one of them and each system of the other one.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Link {
+    /// Position of the other card. It can be the same one: then it is about all
+    /// pairs of its systems.
+    pub to: usize,
+    /// Light years.
+    pub min_distance: f64,
+    pub max_distance: Option<f64>,
+}
+impl Link {
+    fn allows(&self, distance: f64) -> bool {
+        distance >= self.min_distance && self.max_distance.map_or(true, |most| distance <= most)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemCard {
@@ -138,6 +156,8 @@ pub struct SystemCard {
     pub count: usize,
     /// Any of these will do.
     pub variants: Vec<SystemSpec>,
+    #[serde(default)]
+    pub links: Vec<Link>,
 }
 fn one() -> usize {
     1
@@ -146,7 +166,8 @@ fn one() -> usize {
 /// Which systems of a galaxy are what a card asks for.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct CardMatch {
-    /// Indexes of all stars that would do.
+    /// Indexes of all stars that would do. If the card has links, the systems of
+    /// the cards that it is linked with are there too, as far as they have to be.
     pub all: Vec<usize>,
     /// Those taken for this card so that every card has its own; empty if there
     /// are not enough for all cards.
@@ -473,9 +494,98 @@ fn bits(mask: u64) -> impl Iterator<Item = usize> {
     (0..64).filter(move |i| mask & (1 << i) != 0)
 }
 
+/// Links between cards once it is known how far the stars are from each other.
+struct Links<'q> {
+    links: &'q [(usize, Link)],
+    /// For each link and each star the stars that are as far from it as the link
+    /// wants.
+    reach: Vec<[u64; 64]>,
+}
+
+impl Links<'_> {
+    /// What is left for the cards when one of them takes a star.
+    fn take(&self, wanted: &[(u64, usize)], card: usize, star: usize) -> Vec<(u64, usize)> {
+        let mut rest = wanted.to_vec();
+        for (mask, _) in &mut rest {
+            *mask &= !(1 << star);
+        }
+        rest[card].1 -= 1;
+        for ((from, link), reach) in self.links.iter().zip(&self.reach) {
+            if *from == card {
+                rest[link.to].0 &= reach[star];
+            }
+            if link.to == card {
+                rest[*from].0 &= reach[star];
+            }
+        }
+        rest
+    }
+
+    /// The same as `assign_stars`, but all links hold too.
+    fn assign(&self, wanted: &[(u64, usize)]) -> Option<Vec<Vec<usize>>> {
+        let taken = assign_stars(wanted)?;
+        // The linked card with the least choice comes first.
+        let next = self
+            .links
+            .iter()
+            .flat_map(|(from, link)| [*from, link.to])
+            .filter(|card| wanted[*card].1 > 0)
+            .min_by_key(|card| wanted[*card].0.count_ones() as usize - wanted[*card].1);
+        let Some(card) = next else {
+            return Some(taken);
+        };
+        bits(wanted[card].0).find_map(|star| {
+            let mut rest = self.take(wanted, card, star);
+            // One card takes its stars in order: no group is tried twice.
+            rest[card].0 &= !0 << star;
+            let mut taken = self.assign(&rest)?;
+            taken[card].insert(0, star);
+            Some(taken)
+        })
+    }
+
+    /// Cards that are linked with this one, also through others.
+    fn around(&self, card: usize) -> u128 {
+        let mut all = 1 << card;
+        loop {
+            let before = all;
+            for (from, link) in self.links {
+                let both = 1 << from | 1 << link.to;
+                if all & both != 0 {
+                    all |= both;
+                }
+            }
+            if all == before {
+                return all;
+            }
+        }
+    }
+    /// Stars with which the cards linked with this one can have theirs.
+    fn good_for(&self, card: usize, wanted: &[(u64, usize)]) -> u64 {
+        let is_linked = |(from, link): &(usize, Link)| *from == card || link.to == card;
+        if !self.links.iter().any(is_linked) {
+            return wanted[card].0;
+        }
+        let around = self.around(card);
+        let mut wanted = wanted.to_vec();
+        for (other, (_, count)) in wanted.iter_mut().enumerate() {
+            if around & 1 << other == 0 {
+                *count = 0;
+            }
+        }
+        bits(wanted[card].0)
+            .filter(|star| self.assign(&self.take(&wanted, card, *star)).is_some())
+            .fold(0, |all, star| all | 1 << star)
+    }
+}
+/// More cards than this cannot be linked: `Links::around` has a bit for each.
+const MOST_LINKED: usize = 128;
+
 #[derive(Debug, Clone)]
 pub struct Query {
     cards: Vec<SystemCard>,
+    /// Links of all cards, each with the position of its card.
+    links: Vec<(usize, Link)>,
     /// Cheap checks in the order in which they pay off.
     levels: Vec<Level>,
 }
@@ -487,6 +597,8 @@ struct Search<'q, 'g> {
     /// For every variant of every card the stars that still can be it.
     masks: Vec<Vec<u64>>,
     placed: bool,
+    /// None = it is not known yet how far the stars are from each other.
+    links: Option<Links<'q>>,
     /// So many stars have the climate of their planets decided.
     decided: usize,
 }
@@ -498,10 +610,18 @@ impl Query {
                 card.count = 1;
             }
         }
-        let near = cards
+        let count = cards.len().min(MOST_LINKED);
+        let links: Vec<(usize, Link)> = cards[..count]
             .iter()
-            .flat_map(|c| &c.variants)
-            .any(|v| v.min_distance > 0.0 || v.max_distance.is_some());
+            .enumerate()
+            .flat_map(|(i, card)| card.links.iter().map(move |link| (i, link.clone())))
+            .filter(|(_, link)| link.to < count)
+            .collect();
+        let near = !links.is_empty()
+            || cards
+                .iter()
+                .flat_map(|c| &c.variants)
+                .any(|v| v.min_distance > 0.0 || v.max_distance.is_some());
         let levels = if near {
             // Fewer stars are left for the more costly planets.
             [
@@ -521,9 +641,16 @@ impl Query {
             ]
         }
         .into_iter()
-        .filter(|l| cards.iter().flat_map(|c| &c.variants).any(|v| v.has(*l)))
+        .filter(|l| {
+            cards.iter().flat_map(|c| &c.variants).any(|v| v.has(*l))
+                || (*l == Level::Position && !links.is_empty())
+        })
         .collect();
-        Self { cards, levels }
+        Self {
+            cards,
+            links,
+            levels,
+        }
     }
 
     /// Does the galaxy have all the systems?
@@ -532,7 +659,7 @@ impl Query {
         let mut search = Search::new(self, seed, game_desc, &habitable_count);
         for level in &self.levels {
             search.narrow(*level);
-            if assign_stars(&search.wanted()).is_none() {
+            if search.assign().is_none() {
                 return false;
             }
         }
@@ -549,13 +676,21 @@ impl Query {
         }
         search.narrow(Level::Exact);
         let wanted = search.wanted();
-        let taken = assign_stars(&wanted).unwrap_or_else(|| vec![vec![]; wanted.len()]);
-        wanted
+        let taken = search
+            .assign()
+            .unwrap_or_else(|| vec![vec![]; wanted.len()]);
+        taken
             .into_iter()
-            .zip(taken)
-            .map(|((mask, _), taken)| CardMatch {
-                all: bits(mask).collect(),
-                taken,
+            .enumerate()
+            .map(|(card, taken)| {
+                let good = match &search.links {
+                    Some(links) => links.good_for(card, &wanted),
+                    None => wanted[card].0,
+                };
+                CardMatch {
+                    all: bits(good).collect(),
+                    taken,
+                }
             })
             .collect()
     }
@@ -581,6 +716,7 @@ impl<'q, 'g> Search<'q, 'g> {
                 .map(|c| vec![if c.start { 1 } else { everywhere & !1 }; c.variants.len()])
                 .collect(),
             placed: false,
+            links: None,
             decided: 0,
         }
     }
@@ -593,14 +729,25 @@ impl<'q, 'g> Search<'q, 'g> {
             .map(|(variants, card)| (variants.iter().fold(0, |a, b| a | b), card.count))
             .collect()
     }
+    /// Gives every card its own stars; `None` = that is not possible.
+    fn assign(&self) -> Option<Vec<Vec<usize>>> {
+        let wanted = self.wanted();
+        match &self.links {
+            Some(links) => links.assign(&wanted),
+            None => assign_stars(&wanted),
+        }
+    }
 
+    fn place(&mut self) {
+        if !self.placed {
+            place_stars(self.galaxy.seed, &self.galaxy.stars);
+            self.placed = true;
+        }
+    }
     /// Generates what the level needs to know about a star.
     fn prepare(&mut self, star: usize, level: Level) {
         match level {
-            Level::Position | Level::Bounds if !self.placed => {
-                place_stars(self.galaxy.seed, &self.galaxy.stars);
-                self.placed = true;
-            }
+            Level::Position | Level::Bounds => self.place(),
             Level::Themes => {
                 // How many planets have life so far decides about the next one,
                 // so the stars must come one after another.
@@ -632,6 +779,66 @@ impl<'q, 'g> Search<'q, 'g> {
                 }
             }
         }
+        if level == Level::Position && !query.links.is_empty() {
+            self.place();
+            self.links = Some(self.measure());
+        }
+        if self.links.is_some() {
+            self.narrow_links();
+        }
+    }
+
+    /// How far the stars that are left are from each other.
+    fn measure(&self) -> Links<'q> {
+        let wanted = self.wanted();
+        let position = |star: usize| self.galaxy.stars[star].star.get_position();
+        let links = &self.query.links[..];
+        let reach = links.iter().map(|(from, link)| {
+            let mut reach = [0; 64];
+            for a in bits(wanted[*from].0) {
+                for b in bits(wanted[link.to].0) {
+                    if a != b && link.allows(position(a).distance_from(&position(b))) {
+                        reach[a] |= 1 << b;
+                        reach[b] |= 1 << a;
+                    }
+                }
+            }
+            reach
+        });
+        Links {
+            links,
+            reach: reach.collect(),
+        }
+    }
+    /// Leaves out the stars that do not have enough systems of a linked card as
+    /// far as they have to be.
+    fn narrow_links(&mut self) {
+        let Some(links) = &self.links else {
+            return;
+        };
+        let mut wanted = self.wanted();
+        loop {
+            let before = wanted.clone();
+            for ((from, link), reach) in links.links.iter().zip(&links.reach) {
+                for (card, other) in [(*from, link.to), (link.to, *from)] {
+                    let (options, count) = wanted[other];
+                    let count = count.saturating_sub((card == other) as usize);
+                    for star in bits(wanted[card].0) {
+                        if ((options & reach[star]).count_ones() as usize) < count {
+                            wanted[card].0 &= !(1 << star);
+                        }
+                    }
+                }
+            }
+            if wanted == before {
+                break;
+            }
+        }
+        for (variants, (good, _)) in self.masks.iter_mut().zip(wanted) {
+            for mask in variants {
+                *mask &= good;
+            }
+        }
     }
 
     /// Generates real veins, but no more than it takes to be sure.
@@ -639,7 +846,7 @@ impl<'q, 'g> Search<'q, 'g> {
         let query = self.query;
         let mut sure = vec![0_u64; query.cards.len()];
         loop {
-            let Some(taken) = assign_stars(&self.wanted()) else {
+            let Some(taken) = self.assign() else {
                 return false;
             };
             let mut failed = false;

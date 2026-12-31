@@ -204,6 +204,9 @@ const SUN: Record<StarKind, number> = {
 const SUN_SCALE = 1.2
 /** Bodies are drawn large, not to scale. */
 const BODY = { giant: 30, planet: 15, moon: 12 }
+/** The least free space next to the star, between neighbours with all their
+ *  moons, next to a giant, and between its moons; it is scaled like the bodies. */
+const SPACE = { sun: 40, planet: 16, giant: 18, moon: 12 }
 const MOST_SCALE = 1.7
 /** Seconds for one trip: 75 for the first planet, the others by the ratio of
  *  their real periods, squeezed when it would take too long. */
@@ -1016,8 +1019,9 @@ export function createStarMap(box: HTMLElement, events: MapEvents) {
         layoutSystem()
     }
 
-    /** Planets are evenly spaced by the order of their orbits. Bodies are as
-     *  large as they can be without ever touching on the way around. */
+    /** Orbits follow one another by their order, with the same free space between
+     *  them. Bodies are as large as they can be with enough of it on the way
+     *  around. */
     function layoutSystem() {
         if (!system) return
         const { bodies, roots, star } = system
@@ -1029,54 +1033,52 @@ export function createStarMap(box: HTMLElement, events: MapEvents) {
         if (!roots.length) return
         // Room under the outermost planet for its name.
         const edge = half() - 34
+        let end = sun * system.sun + SPACE.sun
         for (const b of roots) {
             b.reach = b.r
-            b.moons.forEach((m, j) => {
-                m.orbit = b.r + m.r + 2 + j * (2 * m.r + 2)
+            b.moons.forEach((m, i) => {
+                m.orbit = b.reach + (i ? SPACE.moon : SPACE.giant) + m.r
                 b.reach = m.orbit + m.r
             })
+            b.orbit = end + b.reach
+            end = b.orbit + b.reach + SPACE.planet
         }
-        const n = roots.length
-        const [inner, outer] = [roots[0]!, roots[n - 1]!]
-        const first = (sun + 5) * system.sun + inner.reach + 2
-        let gap = 0
-        for (let i = 1; i < n; i++)
-            gap = Math.max(gap, roots[i - 1]!.reach + roots[i]!.reach + 3)
-        const all = first + (n - 1) * gap
+        const outer = roots[roots.length - 1]!
         const u = Math.max(
             0.2,
-            Math.min(MOST_SCALE * small, edge / (all + outer.reach)),
+            Math.min(MOST_SCALE * small, edge / (outer.orbit + outer.reach)),
         )
         system.u = u
-        const out = Math.max(
-            all * u,
+        /** Free space that is left is divided among all. */
+        const spare = Math.max(
+            0,
             Math.min(
                 Math.max(half() * 0.55, half() - 90),
                 edge - outer.reach * u,
-            ),
+            ) -
+                outer.orbit * u,
         )
-        let start = Math.max(first * u, Math.min(out * 0.35, 90 * u))
-        if (n > 1 && (out - start) / (n - 1) < gap * u)
-            start = Math.max(first * u, out - (n - 1) * gap * u)
-        const step = n > 1 ? Math.max(0, (out - start) / (n - 1)) : 0
+        const n = roots.length
         roots.forEach((b, i) => {
-            b.orbit = start + i * step
+            const share =
+                n > 1 ? (spare * (i + 0.5)) / (n - 0.5) : Math.min(spare, 40)
+            b.orbit = b.orbit * u + share
             for (const m of b.moons) m.orbit *= u
         })
     }
 
-    /** Bodies grow with the zoom too, but slower than the orbits. */
-    const bodyScale = () => system!.u * Math.max(1, view.k) ** 0.5
+    /** Bodies grow with the zoom too, but slower than the orbits, and shrink
+     *  together with them, so that they never come closer to each other. */
+    const bodyScale = () => system!.u * Math.min(view.k, view.k ** 0.5)
 
     function drawSystem(ox: number, oy: number, now: number) {
         const { star, bodies, roots, sun, circle } = system!
         const { k } = view
         const u = bodyScale()
-        const grow = u / system!.u
         for (const b of [...roots, ...bodies.filter((m) => m.host)]) {
             const a = b.angle + b.speed * clock
             const [cx, cy, r] = b.host
-                ? [b.host.sx, b.host.sy, b.orbit * grow]
+                ? [b.host.sx, b.host.sy, b.orbit * k]
                 : [ox, oy, b.orbit * k]
             b.sx = cx + Math.cos(a) * r
             b.sy = cy - Math.sin(a) * r

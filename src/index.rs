@@ -624,6 +624,37 @@ fn step_for(mut choice: u32, limit: u8, as_field: impl Fn(Fact) -> Field) -> Opt
     (choice == 0 && (1..=8).contains(&step.len())).then_some(step)
 }
 
+/// A system that must be close to another one is not far from the start either.
+/// Files know only how far it is from the start, so links become such limits.
+fn with_limits(cards: &[SystemCard]) -> Vec<SystemCard> {
+    let mut most: Vec<f64> = cards
+        .iter()
+        .map(|card| {
+            let far = |v: &SystemSpec| v.max_distance.unwrap_or(f64::INFINITY);
+            match card.start {
+                true => 0.0,
+                false => card.variants.iter().map(far).fold(0.0, f64::max),
+            }
+        })
+        .collect();
+    // One card can be limited through several others.
+    for _ in cards {
+        for (from, card) in cards.iter().enumerate() {
+            for link in card.links.iter().filter(|link| link.to < cards.len()) {
+                let far = link.max_distance.unwrap_or(f64::INFINITY);
+                most[link.to] = most[link.to].min(most[from] + far);
+                most[from] = most[from].min(most[link.to] + far);
+            }
+        }
+    }
+    let mut cards = cards.to_vec();
+    for (card, most) in cards.iter_mut().zip(most) {
+        for spec in card.variants.iter_mut().filter(|_| most.is_finite()) {
+            spec.max_distance = Some(spec.max_distance.map_or(most, |own| own.min(most)));
+        }
+    }
+    cards
+}
 fn limit_for(max_distance: Option<f64>) -> u8 {
     let far_enough = |most| STEPS.iter().position(|step| most <= *step);
     max_distance.and_then(far_enough).unwrap_or(STEPS.len() - 1) as u8
@@ -631,6 +662,7 @@ fn limit_for(max_distance: Option<f64>) -> u8 {
 
 impl Sieve {
     pub fn new(cards: &[SystemCard]) -> Self {
+        let cards = &with_limits(cards)[..];
         let mut ways: Vec<Vec<Way>> = vec![];
         for card in cards {
             ways.push(if card.start {

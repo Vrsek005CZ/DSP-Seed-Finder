@@ -314,8 +314,10 @@ export const Stepper: Component<{
     )
 }
 
-/** Distance from the start on a ruler in light years, with two handles. */
+/** Distance from something on a ruler in light years, with two handles. */
 export const DistanceRuler: Component<{
+    /** Another system; missing = the start. */
+    from?: string
     min: number
     max: number | null
     onChange: (min: number, max: number | null) => void
@@ -373,6 +375,7 @@ export const DistanceRuler: Component<{
     return (
         <div
             class="rl"
+            classList={{ home: props.from === undefined }}
             ref={track}
             onPointerDown={down}
             onPointerMove={move}
@@ -391,7 +394,7 @@ export const DistanceRuler: Component<{
                 {(n) => (
                     <div class="rl-tick" style={{ left: `${toX(n)}%` }}>
                         <span class="num">
-                            {n === 0
+                            {n === 0 && props.from === undefined
                                 ? t().ruler.start
                                 : n === FAR
                                   ? t().ruler.any
@@ -406,7 +409,7 @@ export const DistanceRuler: Component<{
                 style={{ left: `${toX(props.min)}%` }}
                 role="slider"
                 tabindex="0"
-                aria-label={t().ruler.nearest}
+                aria-label={t().ruler.nearest(props.from ?? null)}
                 aria-valuemin={0}
                 aria-valuemax={FAR}
                 aria-valuenow={props.min}
@@ -418,7 +421,7 @@ export const DistanceRuler: Component<{
                 style={{ left: `${toX(hi())}%` }}
                 role="slider"
                 tabindex="0"
-                aria-label={t().ruler.farthest}
+                aria-label={t().ruler.farthest(props.from ?? null)}
                 aria-valuemin={0}
                 aria-valuemax={FAR}
                 aria-valuenow={hi()}

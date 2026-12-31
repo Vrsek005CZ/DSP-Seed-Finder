@@ -5,6 +5,7 @@ import { unwrap } from "solid-js/store"
 import {
     Card,
     FinderState,
+    Link,
     NAME_LENGTH,
     Setup,
     clearCards,
@@ -26,7 +27,10 @@ import { t } from "./lang"
 import { needOf } from "./limits"
 
 /** A card without what matters only on the page. */
-export type PackedCard = Pick<Card, "start" | "count" | "variants">
+export type PackedCard = Pick<Card, "start" | "count" | "variants"> & {
+    /** Here `to` is the position of the other card. Missing = none. */
+    links?: Link[]
+}
 export interface SavedSystem {
     name: string
     card: PackedCard
@@ -43,23 +47,33 @@ export interface Library {
 }
 export type Section = keyof Library
 
-/** The same card always packs to the same thing, whatever its ids were. */
-function pack(c: Card): PackedCard {
+/** The same card always packs to the same thing, whatever its ids were. `cards`
+ *  are those that stay with it; links with others are left out. */
+function pack(c: Card, cards: Card[]): PackedCard {
     const { start, count, variants } = readCard(unwrap(c))!
     for (const v of variants) {
         let n = 0
         renew(v, () => ++n)
     }
-    return { start, count, variants }
+    const links = c.links.flatMap(({ to, minDist, maxDist }) => {
+        const i = cards.findIndex((o) => o.id === to)
+        return i < 0 ? [] : { to: i, minDist, maxDist }
+    })
+    return { start, count, variants, ...(links.length ? { links } : {}) }
 }
 const packAll = (name: string, s: Setup): SavedGalaxy => ({
     name,
     starCount: s.starCount,
     resources: s.resources,
-    cards: s.cards.map(pack),
+    cards: s.cards.map((c) => pack(c, s.cards)),
 })
 /** For showing it; it is not on the page yet. */
-export const asCard = (c: PackedCard): Card => ({ ...c, id: 0, savedAs: "" })
+export const asCard = (c: PackedCard): Card => ({
+    links: [],
+    ...c,
+    id: 0,
+    savedAs: "",
+})
 
 // ---------- names ----------
 
@@ -130,7 +144,7 @@ function putAll(lib: Library, x: unknown) {
     })
     add("systems", (x, name) => {
         const card = readCard(raw(x).card)
-        return card && { name, card: pack(card) }
+        return card && { name, card: pack(card, [card]) }
     })
     return count
 }
@@ -208,7 +222,7 @@ export const [page, setPage] = createSignal<
 >("cards")
 
 export function saveSystem(c: Card, name: string) {
-    const entry = { name, card: pack(c) }
+    const entry = { name, card: pack(c, [c]) }
     if (saveEntry("systems", entry))
         setState("cards", (o) => o.id === c.id, "savedAs", name)
 }

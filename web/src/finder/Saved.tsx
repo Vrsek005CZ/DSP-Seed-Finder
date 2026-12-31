@@ -39,6 +39,8 @@ export const SaveBox: Component<{
     label: string
     title: string
     section: Section
+    /** Something that is not saved. */
+    note?: string | null
     /** Name offered when it opens. */
     name: () => string
     onSave: (name: string) => void
@@ -70,7 +72,8 @@ export const SaveBox: Component<{
                         />
                     </label>
                     <p>
-                        {taken() ? t().saved.replaceNote : t().saved.saveNote}
+                        {taken() ? t().saved.replaceNote : t().saved.saveNote}{" "}
+                        {props.note}
                     </p>
                     <button type="submit" class="go">
                         {taken() ? t().saved.replace : t().saved.save}

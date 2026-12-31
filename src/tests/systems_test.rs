@@ -7,7 +7,9 @@ pub mod tests {
     use crate::data::planet::Planet;
     use crate::data::random::DspRandom;
     use crate::data::star_planets::StarWithPlanets;
-    use crate::systems::{Need, PlanetSpec, Query, Resource, StarKind, SystemCard, SystemSpec};
+    use crate::systems::{
+        Link, Need, PlanetSpec, Query, Resource, StarKind, SystemCard, SystemSpec,
+    };
     use crate::worldgen::galaxy_gen::create_galaxy;
     use rayon::prelude::*;
 
@@ -118,26 +120,46 @@ pub mod tests {
                 .all(|n| enough(&planets.iter().collect::<Vec<_>>(), n))
             && planets_are(planets, &spec.planets, &mut vec![])
     }
-    /// Can every card have its own systems?
-    fn all_have(cards: &[(Vec<usize>, usize)], used: &mut Vec<usize>) -> bool {
-        let Some(((stars, count), rest)) = cards.split_first() else {
+    /// Can every card have its own systems? `cards` are the stars that would do
+    /// and how many it still needs, `used` is what cards already have; `far`
+    /// says whether two of them may be so far from each other.
+    fn all_have(
+        cards: &[(Vec<usize>, usize)],
+        used: &mut Vec<(usize, usize)>,
+        far: &impl Fn((usize, usize), (usize, usize)) -> bool,
+    ) -> bool {
+        let Some(card) = cards.iter().position(|(_, count)| *count > 0) else {
             return true;
         };
-        if *count == 0 {
-            return all_have(rest, used);
-        }
+        let (stars, count) = &cards[card];
         stars.iter().enumerate().any(|(i, star)| {
-            if used.contains(star) {
+            let one = (card, *star);
+            if used.iter().any(|other| other.1 == *star || !far(one, *other)) {
                 return false;
             }
-            used.push(*star);
+            used.push(one);
             // One card takes its stars in order.
-            let mut next = vec![(stars[i + 1..].to_vec(), count - 1)];
-            next.extend_from_slice(rest);
-            let good = all_have(&next, used);
+            let mut rest = cards.to_vec();
+            rest[card] = (stars[i + 1..].to_vec(), count - 1);
+            let good = all_have(&rest, used, far);
             used.pop();
             good
         })
+    }
+    /// Cards linked with this one, also through others; empty = it has no links.
+    fn linked(cards: &[SystemCard], card: usize) -> Vec<usize> {
+        let mut all: Vec<usize> = vec![];
+        let pairs: Vec<(usize, usize)> = (0..cards.len())
+            .flat_map(|i| cards[i].links.iter().map(move |link| (i, link.to)))
+            .collect();
+        for _ in 0..=pairs.len() {
+            for (a, b) in &pairs {
+                if [a, b].iter().any(|c| **c == card || all.contains(c)) {
+                    all.extend([a, b]);
+                }
+            }
+        }
+        all
     }
 
     // ---------- random cards ----------
@@ -279,12 +301,38 @@ pub mod tests {
                             spec
                         })
                         .collect(),
+                    links: vec![],
                 })
                 .collect()
         }
+        /// Some of the cards must be near each other, or not too near.
+        pub fn links(&mut self, cards: &mut [SystemCard]) {
+            for to in 0..cards.len() {
+                for from in 0..=to {
+                    let chance = if from < to { 0.7 } else { 0.5 };
+                    if (from == to && cards[to].count < 2) || !self.chance(chance) {
+                        continue;
+                    }
+                    let (near, far) = (self.chance(0.8), self.chance(0.3));
+                    // Either of the two cards can have it.
+                    let (from, to) = if self.chance(0.5) { (from, to) } else { (to, from) };
+                    cards[from].links.push(Link {
+                        to,
+                        min_distance: if far { self.below(12) as f64 } else { 0.0 },
+                        max_distance: near.then(|| 4.0 + self.below(20) as f64),
+                    });
+                }
+            }
+        }
     }
 
-    fn compare(rounds: i32, seeds: i32, resource_multiplier: f32, star_count: usize) {
+    fn compare(
+        rounds: i32,
+        seeds: i32,
+        resource_multiplier: f32,
+        star_count: usize,
+        with_links: bool,
+    ) {
         let game = game(resource_multiplier, star_count);
         let mut dice = Dice(DspRandom::new(20261230));
         let queries: Vec<(Vec<SystemCard>, Query)> = (0..rounds)
@@ -294,6 +342,9 @@ pub mod tests {
                     if card.start {
                         card.count = 1;
                     }
+                }
+                if with_links {
+                    dice.links(&mut cards);
                 }
                 (cards.clone(), Query::new(cards))
             })
@@ -320,21 +371,47 @@ pub mod tests {
                             (stars, card.count)
                         })
                         .collect();
+                    let position = |star: usize| galaxy.stars[star].star.get_position();
+                    let far = |a: (usize, usize), b: (usize, usize)| {
+                        let distance = position(a.1).distance_from(&position(b.1));
+                        [(a.0, b.0), (b.0, a.0)].iter().all(|(from, to)| {
+                            cards[*from].links.iter().all(|link| {
+                                link.to != *to
+                                    || (distance >= link.min_distance
+                                        && link.max_distance.map_or(true, |most| distance <= most))
+                            })
+                        })
+                    };
                     let matches = query.matches(seed, &game);
-                    for ((stars, _), m) in plain.iter().zip(&matches) {
-                        assert_eq!(stars, &m.all, "seed {seed}: {cards:?}");
+                    for (card, m) in matches.iter().enumerate() {
+                        let around = linked(cards, card);
+                        let mut stars = plain[card].0.clone();
+                        if !around.is_empty() {
+                            stars.retain(|star| {
+                                let mut others = plain.clone();
+                                for (i, (_, count)) in others.iter_mut().enumerate() {
+                                    if !around.contains(&i) {
+                                        *count = 0;
+                                    }
+                                }
+                                others[card].1 -= 1;
+                                all_have(&others, &mut vec![(card, *star)], &far)
+                            });
+                        }
+                        assert_eq!(stars, m.all, "card {card}, seed {seed}: {cards:?}");
                         systems += stars.len();
                     }
-                    let good = all_have(&plain, &mut vec![]);
+                    let good = all_have(&plain, &mut vec![], &far);
                     assert_eq!(good, query.found(seed, &game), "seed {seed}: {cards:?}");
                     found += good as usize;
                     // Every card got its own systems.
-                    let mut used: Vec<usize> = vec![];
-                    for (m, card) in matches.iter().zip(cards) {
+                    let mut used: Vec<(usize, usize)> = vec![];
+                    for (i, (m, card)) in matches.iter().zip(cards).enumerate() {
                         assert_eq!(m.taken.len(), if good { card.count } else { 0 });
                         for star in &m.taken {
-                            assert!(m.all.contains(star) && !used.contains(star));
-                            used.push(*star);
+                            assert!(m.all.contains(star));
+                            assert!(used.iter().all(|u| u.1 != *star && far(*u, (i, *star))));
+                            used.push((i, *star));
                         }
                     }
                 }
@@ -352,21 +429,26 @@ pub mod tests {
 
     #[test]
     fn finds_what_the_plain_way_finds() {
-        compare(400, 60, 1.0, 64);
+        compare(400, 60, 1.0, 64, false);
+    }
+    #[test]
+    fn with_links() {
+        compare(400, 60, 1.0, 64, true);
     }
     #[test]
     fn with_infinite_resources() {
-        compare(200, 40, 100.0, 40);
+        compare(200, 40, 100.0, 40, false);
     }
     #[test]
     fn with_rare_resources() {
-        compare(200, 40, 0.1, 64);
+        compare(200, 40, 0.1, 64, false);
     }
 
     /// A longer run: cargo test --release many_galaxies -- --ignored --nocapture
     #[test]
     #[ignore]
     fn many_galaxies() {
-        compare(400, 300, 1.0, 64);
+        compare(400, 300, 1.0, 64, false);
+        compare(400, 300, 1.0, 64, true);
     }
 }

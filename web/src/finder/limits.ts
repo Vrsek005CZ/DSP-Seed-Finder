@@ -17,7 +17,7 @@ import {
 } from "./game"
 import { t } from "./lang"
 import type { Carriers, PlanetRef, StarGroup, Where } from "./lang/types"
-import type { Card, Slot, Spec } from "./model"
+import type { Card, Range, Slot, Spec } from "./model"
 
 /** Where a system is: around a kind of star, or the starting system. */
 type Place = StarKind | "start"
@@ -644,7 +644,17 @@ export interface Scene {
     card: Card
     /** Stars taken by the other cards. */
     others: Need[]
+    links: LinkScene[]
     starCount: number
+}
+/** A card that must be so far from this one. */
+interface LinkScene {
+    /** null = it is the same card. */
+    name: string | null
+    range: Range
+    /** How far it is from the start itself. */
+    nearest: number
+    farthest: number
 }
 
 const places = (c: Card, v: Spec): Place[] =>
@@ -697,6 +707,21 @@ function explain(
     return { text: t().join(out), alone }
 }
 
+/** Two systems and the start are a triangle: none of its sides is longer than
+ *  the other two together. */
+function linkProblems(links: LinkScene[], v: Spec): string[] {
+    const far = v.maxDist ?? Infinity
+    return links.flatMap(({ name, range, nearest, farthest }) => {
+        const most = far + farthest
+        const least = Math.max(v.minDist - farthest, nearest - far)
+        return range.minDist > most
+            ? t().limits.neverSoFar(name, most)
+            : (range.maxDist ?? Infinity) < least
+              ? t().limits.neverSoNear(name, least)
+              : []
+    })
+}
+
 /** Why no seed can satisfy this variant of the card; empty = it can happen. */
 export function problems(scene: Scene, v: Spec): string[] {
     const { card, others, starCount } = scene
@@ -717,7 +742,7 @@ export function problems(scene: Scene, v: Spec): string[] {
         classes: [...new Set((open as StarKind[]).map(classOf))],
     }
     if (enoughStars([...satisfied(others, starCount), need], starCount))
-        return []
+        return linkProblems(scene.links, v)
     return [starsText(need, starCount, enoughStars([need], starCount))]
 }
 

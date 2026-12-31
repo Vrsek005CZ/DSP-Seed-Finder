@@ -49,6 +49,7 @@ mod tests {
             start: false,
             count,
             variants: vec![spec],
+            links: vec![],
         }
     }
 
@@ -130,6 +131,7 @@ mod tests {
             start: true,
             count: 1,
             variants: vec![spec],
+            links: vec![],
         };
         let giant = PlanetSpec {
             themes: vec![2, 3, 4, 5, 21],
@@ -204,7 +206,7 @@ mod tests {
     }
 
     /// None of the seeds that are skipped is a find.
-    fn compare(rounds: usize, first: usize, count: usize) {
+    fn compare(rounds: usize, first: usize, count: usize, with_links: bool) {
         let file = File::new(first, count);
         let mut dice = Dice(DspRandom::new(20261231 + first as i32));
         let queries: Vec<Vec<SystemCard>> = (0..rounds)
@@ -216,6 +218,9 @@ mod tests {
                     for need in specs.flat_map(|spec| &mut spec.resources) {
                         need.least *= times;
                     }
+                }
+                if with_links {
+                    dice.links(&mut cards);
                 }
                 cards
             })
@@ -248,14 +253,19 @@ mod tests {
 
     #[test]
     fn nothing_is_lost() {
-        compare(300, 640_000, 2000);
+        compare(300, 640_000, 2000, false);
+    }
+    #[test]
+    fn nothing_is_lost_with_links() {
+        compare(300, 500_000, 2000, true);
     }
 
     /// A longer run: cargo test --release many_seeds -- --ignored --nocapture
     #[test]
     #[ignore]
     fn many_seeds() {
-        compare(1500, 200_000, 16_000);
+        compare(1500, 200_000, 16_000, false);
+        compare(1500, 200_000, 16_000, true);
     }
 
     #[test]

@@ -183,6 +183,28 @@ const System: Component<{ star: FoundStar }> = (props) => (
     </span>
 )
 
+/** At most so many distances are written for one galaxy. */
+const MOST_LINKS = 4
+/** How far from each other the systems are, where the cards ask about it. */
+function distances(seed: number): string[] {
+    const all = systems[seed]
+    if (!all) return []
+    return run()!
+        .query.cards.flatMap((card, i) =>
+            (card.links ?? []).flatMap(({ to }) =>
+                all[i]!.flatMap((a, j) =>
+                    all[to]!.slice(to === i ? j + 1 : 0).map((b) => {
+                        const [x, y, z] = a.position
+                        const [u, v, w] = b.position
+                        const d = Math.hypot(x - u, y - v, z - w)
+                        return t().search.apart(a.name, b.name, +d.toFixed(1))
+                    }),
+                ),
+            ),
+        )
+        .slice(0, MOST_LINKS)
+}
+
 const Row: Component<{ seed: number }> = (props) => {
     let row!: HTMLLIElement
     onMount(() => {
@@ -203,6 +225,13 @@ const Row: Component<{ seed: number }> = (props) => {
                     <For each={systems[props.seed]?.flat()}>
                         {(star) => <System star={star} />}
                     </For>
+                    <Show when={distances(props.seed).length}>
+                        <span class="rs-d">
+                            <For each={distances(props.seed)}>
+                                {(text) => <small>{text}</small>}
+                            </For>
+                        </span>
+                    </Show>
                 </span>
             </button>
         </li>

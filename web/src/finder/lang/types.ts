@@ -37,9 +37,20 @@ export interface SystemFacts {
     /** Any of these; empty = any star. */
     stars: StarKind[]
 }
+/** How far a system is from those of another card. */
+export interface LinkFacts {
+    /** Name of the other card; null = systems of one card from each other. */
+    to: string | null
+    /** The other card asks for several systems. */
+    many: boolean
+    minDist: number
+    /** null = no limit; then `minDist` is not 0. */
+    maxDist: number | null
+}
 export interface CardFacts extends SystemFacts {
     minDist: number
     maxDist: number | null
+    links: LinkFacts[]
     /** At least this many, or exactly; 0 = not said. */
     planets: number
     exactPlanets: boolean

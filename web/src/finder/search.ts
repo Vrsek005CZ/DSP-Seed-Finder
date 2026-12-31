@@ -133,6 +133,7 @@ export interface FoundStar {
     name: string
     kind: StarKind
     distance: number
+    position: Position
 }
 
 function readRun(): { run: Run | null; found: number[]; limit: number } {
@@ -429,6 +430,7 @@ export async function loadSystems(seed: number) {
                 name: s.name,
                 kind: starKind(s),
                 distance: Math.hypot(...s.position),
+                position: s.position,
             })),
         ),
     )

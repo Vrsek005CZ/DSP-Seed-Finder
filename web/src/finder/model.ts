@@ -14,7 +14,13 @@ import {
 } from "./game"
 import { t } from "./lang"
 import { readAmount, writeAmount } from "./lang/tools"
-import type { CardFacts, PlanetFacts, SystemFacts, Wish } from "./lang/types"
+import type {
+    CardFacts,
+    LinkFacts,
+    PlanetFacts,
+    SystemFacts,
+    Wish,
+} from "./lang/types"
 import { Scene, needOf, whyNotCard } from "./limits"
 
 /** Wanted resources; the value is the least amount, 0 = any amount will do. */
@@ -39,19 +45,30 @@ export interface MoreConditions {
     hives: number | null
 }
 
-/** One way to satisfy a card. */
-export interface Spec {
-    /** Any of these stars will do. Empty = any star. */
-    stars: StarKind[]
+/** How far something may be, in light years. */
+export interface Range {
     minDist: number
     /** null = as far as it gets */
     maxDist: number | null
+}
+
+/** One way to satisfy a card; the range is from the start. */
+export interface Spec extends Range {
+    /** Any of these stars will do. Empty = any star. */
+    stars: StarKind[]
     wanted: Wanted
     /** Planets in the system: at least this many, or exactly. */
     planets: number
     exactPlanets: boolean
     slots: Slot[]
     more: MoreConditions
+}
+
+/** How far each system of a card is from each system of another one. Only one of
+ *  the two cards has it, see `linksOf`. */
+export interface Link extends Range {
+    /** Id of the other card; its own one = its systems from each other. */
+    to: number
 }
 
 export interface Card {
@@ -61,6 +78,8 @@ export interface Card {
     count: number
     /** Alternatives: the card is met by any one of them. */
     variants: Spec[]
+    /** The starting system has none: every card has its distance from it. */
+    links: Link[]
     /** Its name among the saved systems; empty = not saved. */
     savedAs: string
 }
@@ -120,6 +139,7 @@ const card = (s: Partial<Spec>, start = false): Card => ({
     start,
     count: 1,
     variants: [spec(s)],
+    links: [],
     savedAs: "",
 })
 
@@ -173,6 +193,14 @@ function readWanted(x: unknown): Wanted {
     )
 }
 
+function readRange(from: Raw): Range {
+    const maxDist = upTo(from.maxDist, FAR)
+    return {
+        minDist: Math.min(upTo(from.minDist, FAR), maxDist || FAR),
+        maxDist: maxDist ? Math.max(maxDist, NEAR) : null,
+    }
+}
+
 /** `ids` remembers which new id belongs to which old one. */
 function readSpec(x: unknown, start: boolean, ids: Map<unknown, number>): Spec {
     const from = raw(x)
@@ -206,7 +234,6 @@ function readSpec(x: unknown, start: boolean, ids: Map<unknown, number>): Spec {
     }
     moons.forEach((m, i) => (m.around = hosts[i % hosts.length]!.id))
 
-    const maxDist = upTo(from.maxDist, FAR)
     const planets = start ? 0 : wholeUpTo(from.planets, MAX_PLANETS)
     return spec({
         // The starting system is always a G star with 4 planets.
@@ -215,8 +242,7 @@ function readSpec(x: unknown, start: boolean, ids: Map<unknown, number>): Spec {
             : ([...new Set(rawList(from.stars, 100))].filter((k) =>
                   STARS.some((s) => s.kind === k),
               ) as StarKind[]),
-        minDist: start ? 0 : Math.min(upTo(from.minDist, FAR), maxDist || FAR),
-        maxDist: start || !maxDist ? null : Math.max(maxDist, NEAR),
+        ...readRange(start ? {} : from),
         wanted: readWanted(from.wanted),
         planets: planets && Math.max(planets, slots.length),
         exactPlanets: planets > 0 && from.exactPlanets === true,
@@ -234,6 +260,27 @@ function readSpec(x: unknown, start: boolean, ids: Map<unknown, number>): Spec {
     })
 }
 
+/** What links call a card: its id, or its position when it has none. */
+const keyOf = (from: Raw, position: number) =>
+    typeof from.id === "number" ? from.id : position
+/** `cards` are the new cards by what links called the old ones. */
+const readLinks = (from: Raw, own: Card, cards: Map<unknown, Card>) =>
+    rawList(from.links, 200)
+        .map(raw)
+        .reduce<Link[]>((links, l) => {
+            const other = cards.get(l.to)
+            const good =
+                other &&
+                !own.start &&
+                !other.start &&
+                (other === own
+                    ? own.count > 1
+                    : !other.links.some((o) => o.to === own.id)) &&
+                !links.some((o) => o.to === other.id)
+            return good ? [...links, { to: other.id, ...readRange(l) }] : links
+        }, [])
+
+/** Links with other cards are read by `readSetup`. */
 export function readCard(
     x: unknown,
     ids = new Map<unknown, number>(),
@@ -246,13 +293,16 @@ export function readCard(
     if (!variants.length) return null
     const id = newId()
     ids.set(from.id, id)
-    return {
+    const own: Card = {
         id,
         start,
         count: start ? 1 : wholeUpTo(from.count, 10) || 1,
         variants,
+        links: [],
         savedAs: readName(from.savedAs),
     }
+    own.links = readLinks(from, own, new Map([[keyOf(from, 0), own]]))
+    return own
 }
 
 /** All cards and what is set for the galaxy as a whole. */
@@ -260,9 +310,13 @@ export type Setup = Pick<FinderState, "cards" | "starCount" | "resources">
 
 export function readSetup(x: unknown, ids = new Map<unknown, number>()): Setup {
     const from = raw(x)
-    const cards = rawList(from.cards, 100).flatMap(
-        (c) => readCard(c, ids) ?? [],
+    const old = rawList(from.cards, 100).map(raw)
+    const read = old.map((c) => readCard(c, ids))
+    const cards = read.flatMap((c) => c ?? [])
+    const byKey = new Map(
+        old.flatMap((c, i) => (read[i] ? [[keyOf(c, i), read[i]]] : [])),
     )
+    read.forEach((c, i) => c && (c.links = readLinks(old[i]!, c, byKey)))
     const stars = wholeUpTo(from.starCount, STAR_COUNTS[0]!)
     return {
         // A galaxy has a single starting system.
@@ -360,6 +414,29 @@ export function givenBy(v: Spec, key: ResourceKey): Given | null {
         : null
 }
 
+/** A distance that anything can have. */
+export const isLimit = (r: Range) => r.minDist > 0 || r.maxDist !== null
+
+/** All links of a card, also those that the other card has. */
+export function linksOf(c: Card): { link: Link; other: Card }[] {
+    const own = c.links.flatMap((link) => {
+        const other =
+            link.to === c.id ? c : state.cards.find((o) => o.id === link.to)
+        return other ? { link, other } : []
+    })
+    const theirs = state.cards
+        .filter((other) => other.id !== c.id)
+        .flatMap((other) =>
+            other.links
+                .filter((l) => l.to === c.id)
+                .map((link) => ({ link, other })),
+        )
+    return [...own, ...theirs]
+}
+export const linkBetween = (c: Card, other: Card) =>
+    c.links.find((l) => l.to === other.id) ??
+    other.links.find((l) => l.to === c.id)
+
 /** The card and what the other cards leave for it. With `earlier`, only the
  *  cards above it count: then the lower of two rivals is the wrong one. */
 export function sceneOf(card: Card, earlier = false): Scene {
@@ -369,6 +446,15 @@ export function sceneOf(card: Card, earlier = false): Scene {
         others: state.cards
             .filter((c, j) => c.id !== card.id && (!earlier || j < i))
             .map(needOf),
+        links: linksOf(card).map(({ link, other }) => {
+            const far = other.variants.map((v) => v.maxDist ?? Infinity)
+            return {
+                name: nameIn(card, other),
+                range: link,
+                nearest: Math.min(...other.variants.map((v) => v.minDist)),
+                farthest: Math.max(...far),
+            }
+        }),
         starCount: state.starCount,
     }
 }
@@ -414,6 +500,12 @@ export function removeCard(id: number) {
         if (state.card === id)
             setState({ card: next?.id ?? null, variant: 0, slot: null })
         setState("cards", (cards) => cards.filter((c) => c.id !== id))
+        setState(
+            "cards",
+            (c) => c.links.some((l) => l.to === id),
+            "links",
+            (links) => links.filter((l) => l.to !== id),
+        )
     })
 }
 /** A copy gets ids of its own, and its moons follow their giants. */
@@ -430,6 +522,11 @@ export function copyCard(id: number) {
     copy.id = newId()
     copy.savedAs = ""
     copy.variants.forEach((v) => renew(v))
+    // As far from the others as the first one, wherever that is kept.
+    copy.links = linksOf(source).map(({ link, other }) => ({
+        ...unwrap(link),
+        to: other.id === id ? copy.id : other.id,
+    }))
     setState("cards", (cards) => [...cards, copy])
     openCard(copy.id)
 }
@@ -457,7 +554,36 @@ export const withOrbit = (
     slots: v.slots.map((p) => (p.id === id ? { ...p, around } : p)),
 })
 
-export const setCount = (n: number) => editCard((c) => (c.count = n))
+export const setCount = (n: number) =>
+    editCard((c) => {
+        c.count = n
+        // A single system has no distance from itself.
+        if (n < 2) c.links = c.links.filter((l) => l.to !== c.id)
+    })
+
+/** How far the open card is from another one; null = that does not matter. */
+export function setLink(other: number, range: Range | null) {
+    const own = state.card!
+    setState(
+        "cards",
+        produce((cards) => {
+            const linksAt = (id: number) =>
+                cards.find((c) => c.id === id)!.links
+            for (const [from, to] of [
+                [own, other],
+                [other, own],
+            ] as const) {
+                const links = linksAt(from)
+                const i = links.findIndex((l) => l.to === to)
+                if (i < 0) continue
+                if (range) Object.assign(links[i]!, range)
+                else links.splice(i, 1)
+                return
+            }
+            if (range) linksAt(own).push({ to: other, ...range })
+        }),
+    )
+}
 
 export function addVariant() {
     const base = structuredClone(unwrap(currentSpec()!)) as Spec
@@ -538,7 +664,26 @@ export const systemFacts = (
 ): SystemFacts => ({ start: c.start, count: c.count, stars: v.stars })
 export const cardTitle = (c: Card, v?: Spec) =>
     t().card.title(systemFacts(c, v))
-export const distText = (v: Spec) => t().card.distance(v.minDist, v.maxDist)
+/** Cards that share a title are numbered. */
+export function cardName(c: Card) {
+    const title = cardTitle(c)
+    const same = state.cards.filter((o) => cardTitle(o) === title)
+    const i = same.findIndex((o) => o.id === c.id)
+    return same.length > 1 && i >= 0 ? t().card.numbered(title, i + 1) : title
+}
+/** Name of a linked card; null = it is the same one. */
+const nameIn = (c: Card, other: Card) =>
+    other.id === c.id ? null : cardName(other)
+export const distText = (r: Range) => t().card.distance(r.minDist, r.maxDist)
+export const linkFacts = (c: Card): LinkFacts[] =>
+    linksOf(c)
+        .filter(({ link }) => isLimit(link))
+        .map(({ link, other }) => ({
+            to: nameIn(c, other),
+            many: other.count > 1,
+            minDist: link.minDist,
+            maxDist: link.maxDist,
+        }))
 
 /** With infinite resources an ore has no amount, only a number of veins. */
 export const INFINITE = 100
@@ -571,6 +716,7 @@ function cardFacts(c: Card, v: Spec): CardFacts {
         ...systemFacts(c, v),
         minDist: v.minDist,
         maxDist: v.maxDist,
+        links: linkFacts(c),
         // A planet without any wish only adds to the count.
         planets: v.planets || (own.some(isPlain) ? v.slots.length : 0),
         exactPlanets: v.exactPlanets,

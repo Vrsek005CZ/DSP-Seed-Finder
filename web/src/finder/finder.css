@@ -936,9 +936,54 @@ svg {
     border: 3px solid var(--sky);
     box-shadow: 0 0 0 1.5px var(--ink);
 }
-.rl-knob.lo.off {
+.rl.home .rl-knob.lo.off {
     background: var(--home);
     box-shadow: 0 0 0 1.5px var(--home);
+}
+
+/* Distances from other systems */
+.ln {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 var(--pad) 6px;
+}
+.ln button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 3px 12px 3px 6px;
+    border: 1px solid var(--hair);
+    font-size: 13px;
+    color: var(--ink2);
+}
+.ln button:hover {
+    background: var(--hover);
+}
+.ln button.on {
+    border-color: var(--ink);
+    background: var(--tint);
+    color: var(--ink);
+}
+.ln-r {
+    display: grid;
+    grid-template-columns: 148px minmax(0, 1fr);
+    padding: 6px 0 2px var(--pad);
+}
+.ln-r > span {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--ink2);
+}
+.ln-r b {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+}
+.ln-r .rl {
+    margin-left: 20px;
 }
 
 .rp {
@@ -1556,6 +1601,20 @@ svg {
     line-height: 15px;
     color: var(--ink2);
 }
+/* Distances between the found systems: on a line of their own. */
+.rs-d {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 24px;
+    width: 100%;
+    padding-left: 36px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--ink2);
+}
+.rs-d small {
+    font-size: inherit;
+}
 .rs-power {
     padding: 0 var(--pad);
 }
@@ -2010,6 +2069,25 @@ svg {
     display: block;
     overflow: visible;
 }
+/* A giant and its moons belong together. */
+.gx-family {
+    fill: rgb(255 255 255 / 0.06);
+    stroke: var(--hair);
+}
+.gx-tie {
+    stroke: var(--ink2);
+    stroke-opacity: 0.55;
+}
+.gx-group {
+    padding: 0 var(--pad) 6px;
+    font-size: 12px;
+    color: var(--ink3);
+}
+.gx-has + .gx-group {
+    margin: 6px var(--pad) 0;
+    padding: 8px 0 6px;
+    border-top: 1px solid var(--hair);
+}
 .gx-has {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
@@ -2039,12 +2117,12 @@ svg {
     line-height: 18px;
     color: var(--ink);
 }
-/* A resource that the system does not have. */
-.gx-has .no i {
+.gx-has i {
     position: relative;
     display: flex;
     flex: none;
 }
+/* A resource that the system does not have. */
 .gx-has .no img {
     opacity: 0.6;
 }

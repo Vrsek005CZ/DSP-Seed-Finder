@@ -25,10 +25,19 @@ export interface SystemSpec {
     tidal: number
     maxHives: number | null
 }
+/** How far each system of a card is from each system of another one. */
+export interface Link {
+    /** Position of the other card; it can be the same one. */
+    to: number
+    minDistance: number
+    maxDistance: number | null
+}
 export interface SystemCard {
     start: boolean
     count: number
     variants: SystemSpec[]
+    /** Missing = none. */
+    links?: Link[]
 }
 export interface GameDesc {
     starCount: number
