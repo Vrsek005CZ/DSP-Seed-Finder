@@ -10,7 +10,7 @@ fn main() {
 fn main() {
     use std::path::{Path, PathBuf};
 
-    /// `npm run build:program` puts the page here first.
+    /// `npm run build:native` puts the page here first.
     const PAGE: &str = "target/page";
 
     fn list(folder: &Path, files: &mut Vec<PathBuf>) {
@@ -31,7 +31,7 @@ fn main() {
     list(&page, &mut files);
     files.sort();
     if files.is_empty() {
-        println!("cargo::error=There is no page in {PAGE}: run \"npm run build:program\".");
+        println!("cargo::error=There is no page in {PAGE}: run \"npm run build:native\".");
         return;
     }
     let mut table = String::from("&[\n");
