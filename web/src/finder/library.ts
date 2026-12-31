@@ -1,6 +1,6 @@
 // Saved systems and galaxies: kept in this browser, exported to files and read
 // back from them.
-import { createSignal } from "solid-js"
+import { batch, createSignal } from "solid-js"
 import { unwrap } from "solid-js/store"
 import {
     Card,
@@ -24,7 +24,9 @@ import {
     whyNoStart,
 } from "./model"
 import { t } from "./lang"
+import type { ImportFacts } from "./lang/types"
 import { needOf } from "./limits"
+import { Finds, MOST_FOUND, readFinds } from "./seeds"
 
 /** A card without what matters only on the page. */
 export type PackedCard = Pick<Card, "start" | "count" | "variants"> & {
@@ -35,15 +37,21 @@ export interface SavedSystem {
     name: string
     card: PackedCard
 }
-export interface SavedGalaxy {
-    name: string
+/** All cards and what is set for the galaxy as a whole. */
+export interface PackedSetup {
     starCount: number
     resources: number
     cards: PackedCard[]
 }
+export interface SavedGalaxy extends PackedSetup {
+    name: string
+}
+/** What was found, with the cards that it was found for. */
+export interface SavedSearch extends SavedGalaxy, Finds {}
 export interface Library {
     galaxies: SavedGalaxy[]
     systems: SavedSystem[]
+    searches: SavedSearch[]
 }
 export type Section = keyof Library
 
@@ -61,12 +69,16 @@ function pack(c: Card, cards: Card[]): PackedCard {
     })
     return { start, count, variants, ...(links.length ? { links } : {}) }
 }
-const packAll = (name: string, s: Setup): SavedGalaxy => ({
-    name,
+export const packSetup = (s: Setup): PackedSetup => ({
     starCount: s.starCount,
     resources: s.resources,
     cards: s.cards.map((c) => pack(c, s.cards)),
 })
+/** null = there are no cards. */
+export function readPacked(x: unknown): PackedSetup | null {
+    const setup = readSetup(x)
+    return setup.cards.length ? packSetup(setup) : null
+}
 /** For showing it; it is not on the page yet. */
 export const asCard = (c: PackedCard): Card => ({
     links: [],
@@ -82,7 +94,7 @@ export const sameName = (a: string, b: string) =>
 export const isTaken = (section: Section, name: string) =>
     library()[section].some((e) => sameName(e.name, name))
 /** "O star", "O star 2", "O star 3" */
-function freeName(name: string, list: { name: string }[]): string {
+export function freeName(name: string, list: { name: string }[]): string {
     for (let n = 1; ; n++) {
         const end = n > 1 ? ` ${n}` : ""
         const next = readName(name.slice(0, NAME_LENGTH - end.length)) + end
@@ -122,10 +134,17 @@ function put<S extends Section>(
     list.push(same ? { ...entry, name: freeName(entry.name, list) } : entry)
     return true
 }
+const NOTHING: ImportFacts = {
+    galaxies: 0,
+    systems: 0,
+    searches: 0,
+    known: 0,
+    unreadable: 0,
+}
 /** Adds everything readable from a file or the storage to a library. */
 function putAll(lib: Library, x: unknown) {
     const from = raw(x)
-    const count = { galaxies: 0, systems: 0, known: 0, unreadable: 0 }
+    const count = { ...NOTHING }
     const add = <S extends Section>(
         section: S,
         read: (x: unknown, name: string) => Library[S][number] | null,
@@ -139,18 +158,23 @@ function putAll(lib: Library, x: unknown) {
         }
     }
     add("galaxies", (x, name) => {
-        const setup = readSetup(x)
-        return setup.cards.length ? packAll(name, setup) : null
+        const setup = readPacked(x)
+        return setup && { name, ...setup }
     })
     add("systems", (x, name) => {
         const card = readCard(raw(x).card)
         return card && { name, card: pack(card, [card]) }
     })
+    add("searches", (x, name) => {
+        const setup = readPacked(x)
+        const finds = readFinds(x, MOST_FOUND)
+        return setup && finds && { name, ...setup, ...finds }
+    })
     return count
 }
 
 function readLibrary(): Library {
-    const lib: Library = { galaxies: [], systems: [] }
+    const lib: Library = { galaxies: [], systems: [], searches: [] }
     try {
         putAll(lib, JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null"))
     } catch {
@@ -209,10 +233,20 @@ function tell(text: string, more: { bad?: boolean; undo?: () => void } = {}) {
 }
 
 /** Replaces the cards, with a way back. */
-function replaceCards(text: string, fn: () => void) {
+export function replaceCards(
+    text: string,
+    fn: () => void,
+    /** What else goes back. */
+    undoMore?: () => void,
+) {
     const before = structuredClone(unwrap(state)) as FinderState
     fn()
-    tell(text, before.cards.length ? { undo: () => setState(before) } : {})
+    const undo = () =>
+        batch(() => {
+            setState(before)
+            undoMore?.()
+        })
+    tell(text, before.cards.length || undoMore ? { undo } : {})
 }
 
 // ---------- actions ----------
@@ -221,15 +255,22 @@ export const [page, setPage] = createSignal<
     "cards" | "results" | "galaxy" | "saved"
 >("cards")
 
+/** Name of the saved search whose finds are shown; empty = not saved. */
+export const [searchSavedAs, setSearchSavedAs] = createSignal("")
+
 export function saveSystem(c: Card, name: string) {
     const entry = { name, card: pack(c, [c]) }
     if (saveEntry("systems", entry))
         setState("cards", (o) => o.id === c.id, "savedAs", name)
 }
 export function saveGalaxy(name: string) {
-    if (saveEntry("galaxies", packAll(name, state))) setState("savedAs", name)
+    if (saveEntry("galaxies", { name, ...packSetup(state) }))
+        setState("savedAs", name)
 }
-function saveEntry<S extends Section>(section: S, entry: Library[S][number]) {
+export function saveEntry<S extends Section>(
+    section: S,
+    entry: Library[S][number],
+) {
     const old = isTaken(section, entry.name)
     return change(
         (lib) => {
@@ -256,7 +297,9 @@ export function renameEntry(section: Section, name: string, next: string) {
     if (!done) return
     if (section === "systems")
         setState("cards", (c) => sameName(c.savedAs, name), "savedAs", next)
-    else if (sameName(state.savedAs, name)) setState("savedAs", next)
+    else if (section === "searches") {
+        if (sameName(searchSavedAs(), name)) setSearchSavedAs(next)
+    } else if (sameName(state.savedAs, name)) setState("savedAs", next)
 }
 
 /** Why a saved system cannot be added to the cards, or null. */
@@ -265,16 +308,14 @@ export const whyNotAdd = (s: SavedSystem) =>
 export const addSystem = (s: SavedSystem) =>
     putCard({ ...readCard(s.card)!, savedAs: s.name })
 
+export function showSetup(s: PackedSetup, savedAs: string) {
+    const setup = readSetup(s)
+    const card = setup.cards[0]!.id
+    setState({ ...setup, card, variant: 0, slot: null, savedAs })
+}
 export function openGalaxy(g: SavedGalaxy) {
-    const setup = readSetup(g)
     replaceCards(t().done.opened(g.name, state.cards.length > 0), () =>
-        setState({
-            ...setup,
-            card: setup.cards[0]!.id,
-            variant: 0,
-            slot: null,
-            savedAs: g.name,
-        }),
+        showSetup(g, g.name),
     )
     setPage("cards")
 }
@@ -284,23 +325,27 @@ export function removeAllCards() {
 
 // ---------- files ----------
 
-function download(name: string, lib: Library) {
-    const url = URL.createObjectURL(
-        new Blob([toText(lib, 2)], { type: "application/json" }),
-    )
+export function download(name: string, content: BlobPart, type: string) {
+    const url = URL.createObjectURL(new Blob([content], { type }))
     const link = document.createElement("a")
     link.href = url
     // Characters that a file name cannot have.
     // eslint-disable-next-line no-control-regex
-    link.download = `${name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "-")}.json`
+    link.download = name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "-")
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
-export const exportAll = () => download(t().saved.fileAll, library())
+function exportSome(name: string, some: Partial<Library>) {
+    const lib = { galaxies: [], systems: [], searches: [], ...some }
+    download(`${name}.json`, toText(lib, 2), "application/json")
+}
+export const exportAll = () => exportSome(t().saved.fileAll, library())
 export const exportSystem = (s: SavedSystem) =>
-    download(t().saved.fileSystem(s.name), { galaxies: [], systems: [s] })
+    exportSome(t().saved.fileSystem(s.name), { systems: [s] })
 export const exportGalaxy = (g: SavedGalaxy) =>
-    download(t().saved.fileGalaxy(g.name), { galaxies: [g], systems: [] })
+    exportSome(t().saved.fileGalaxy(g.name), { galaxies: [g] })
+export const exportSearch = (s: SavedSearch) =>
+    exportSome(t().saved.fileSearch(s.name), { searches: [s] })
 
 const LARGEST_FILE = 5_000_000
 export async function importFiles(files: File[]) {
@@ -321,12 +366,13 @@ export async function importFiles(files: File[]) {
     }
     const before = readLibrary()
     const lib = readLibrary()
-    const sum = { galaxies: 0, systems: 0, known: 0, unreadable: 0 }
+    const sum = { ...NOTHING }
     for (const from of good) {
         const n = putAll(lib, from)
-        for (const k of Object.keys(sum) as (keyof typeof sum)[]) sum[k] += n[k]
+        for (const k of Object.keys(sum) as (keyof ImportFacts)[])
+            sum[k] += n[k]
     }
-    const added = sum.galaxies + sum.systems > 0
+    const added = sum.galaxies + sum.systems + sum.searches > 0
     if (added && !write(lib)) return
     const said = t().done.imported(sum)
     if (good.length && !said.length) said.push(t().done.emptyFile)

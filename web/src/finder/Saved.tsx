@@ -13,6 +13,7 @@ import { t } from "./lang"
 import { StarPicture, SystemDrawing } from "./SystemDrawing"
 import {
     SavedGalaxy,
+    SavedSearch,
     SavedSystem,
     Section,
     addSystem,
@@ -21,6 +22,7 @@ import {
     content,
     exportAll,
     exportGalaxy,
+    exportSearch,
     exportSystem,
     importFiles,
     isTaken,
@@ -33,6 +35,7 @@ import {
     whyNotAdd,
 } from "./library"
 import { NAME_LENGTH, readName, sentence, systemFacts } from "./model"
+import { rangeOrAll, shareOf } from "./seeds"
 
 /** A button that asks for a name and saves under it. */
 export const SaveBox: Component<{
@@ -179,6 +182,15 @@ const galaxyText = (g: SavedGalaxy) =>
         g.starCount,
         g.resources === 100 ? null : g.resources,
     )
+const searchText = (s: SavedSearch) =>
+    t().join([
+        t().saved.searchText(
+            s.found.length,
+            rangeOrAll(s),
+            s.next > s.last ? null : shareOf(s),
+        ),
+        galaxyText(s),
+    ])
 const systemText = (s: SavedSystem) => {
     const [first, ...rest] = s.card.variants
     const text = sentence(asCard(s.card), first!)
@@ -187,9 +199,11 @@ const systemText = (s: SavedSystem) => {
         : text
 }
 
-export const SavedPage: Component = () => {
+export const SavedPage: Component<{
+    onShow: (s: SavedSearch) => void
+}> = (props) => {
     let file!: HTMLInputElement
-    const empty = () => !library().galaxies.length && !library().systems.length
+    const empty = () => Object.values(library()).every((list) => !list.length)
     return (
         <div class="fx-scroll ed lb">
             <div class="ed-top">
@@ -280,6 +294,35 @@ export const SavedPage: Component = () => {
                                     >
                                         {t().saved.add}
                                     </Btn>
+                                }
+                            />
+                        )}
+                    </For>
+                </ul>
+            </Show>
+            <Head title={t().saved.searches} />
+            <Show
+                when={library().searches.length}
+                fallback={<p class="fx-hint">{t().saved.noSearch}</p>}
+            >
+                <ul>
+                    <For each={library().searches}>
+                        {(s) => (
+                            <Entry
+                                section="searches"
+                                name={s.name}
+                                picture={<GalaxyPicture galaxy={s} />}
+                                text={searchText(s)}
+                                onExport={() => exportSearch(s)}
+                                action={
+                                    <button
+                                        type="button"
+                                        class="go"
+                                        data-tip={t().saved.showTip}
+                                        onClick={() => props.onShow(s)}
+                                    >
+                                        {t().saved.show}
+                                    </button>
                                 }
                             />
                         )}

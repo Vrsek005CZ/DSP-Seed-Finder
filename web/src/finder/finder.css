@@ -655,8 +655,9 @@ svg {
 .lb-b .go {
     display: inline-block;
     width: auto;
-    height: 30px;
-    padding: 0 16px;
+    height: auto;
+    min-height: 30px;
+    padding: 4px 16px;
     font-size: 13px;
     font-weight: 600;
     color: var(--hot);
@@ -1471,6 +1472,35 @@ svg {
 .hot {
     position: relative;
 }
+/* Which seeds to look through */
+.sr-seeds {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 10px 8px 0 var(--pad);
+    font-size: 12px;
+    color: var(--ink2);
+}
+.sr-seeds input {
+    flex: 0 1 80px;
+    min-width: 0;
+}
+.sr-seeds input::placeholder {
+    font: 400 14px var(--font-num);
+}
+.sr-seeds .fx-x {
+    margin-left: auto;
+}
+.sr-seeds .fx-x[hidden] {
+    /* It keeps its place, so that nothing moves. */
+    display: block;
+    visibility: hidden;
+}
+.sr-stops {
+    padding: 0 var(--pad) 11px;
+    font-size: 12px;
+    color: var(--ink2);
+}
 .sr-bar {
     height: 2px;
     background: var(--hair);
@@ -1530,6 +1560,13 @@ svg {
 .rs-top button,
 .rs-old button {
     color: var(--hot);
+}
+.rs-top .mn {
+    position: relative;
+}
+.rs-top .mn-list [role="menuitem"] {
+    white-space: nowrap;
+    color: var(--ink);
 }
 .rs-top p {
     grid-column: 1 / -1;
@@ -1614,6 +1651,280 @@ svg {
 }
 .rs-d small {
     font-size: inherit;
+}
+/* ---------- comparing the results ---------- */
+.cp {
+    padding-top: 10px;
+}
+/* The order by seeds, which has no pin. */
+.cp > button {
+    grid-column: 1 / -1;
+}
+.cp-i,
+.pk-i {
+    position: relative;
+    display: grid;
+}
+/* On the corner of what it belongs to; there when the mouse is over it. */
+.cp-pin {
+    position: absolute;
+    z-index: 1;
+    top: -8px;
+    right: -5px;
+    width: 20px;
+    height: 20px;
+    border: 1px solid var(--dot);
+    border-radius: 50%;
+    background: var(--panel);
+    opacity: 0;
+}
+.cp-sort .cp-pin button {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    min-height: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: var(--ink2);
+}
+.cp-pin svg {
+    margin: 0;
+    fill: currentColor;
+}
+:is(.cp-i, .pk-i, .rp-item):hover > .cp-pin,
+.cp-pin:focus-within,
+.cp-pin.kept {
+    opacity: 1;
+}
+@media (hover: none) {
+    .cp-pin {
+        opacity: 1;
+    }
+}
+.cp-pin:hover {
+    border-color: var(--ink);
+}
+.cp-sort .cp-pin:hover button {
+    color: var(--ink);
+}
+.cp-pin.kept {
+    border-color: var(--ink);
+    background: var(--ink);
+}
+.cp-sort .cp-pin.kept button {
+    color: var(--sky);
+}
+/* One of two ways to show the resources. */
+.cp-m {
+    display: flex;
+    border: 1px solid var(--hair);
+}
+.cp-sort .cp-m button {
+    padding: 2px 8px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--ink2);
+    text-decoration: none;
+}
+.cp-sort .cp-m button:hover {
+    background: var(--hover);
+}
+.cp-sort .cp-m button[aria-pressed="true"] {
+    background: var(--tint);
+    color: var(--ink);
+    box-shadow: inset 0 -2px var(--ink);
+}
+.cp-in {
+    display: grid;
+    gap: 4px;
+    padding: 10px var(--pad) 0;
+    font-size: 12px;
+    color: var(--ink2);
+}
+/* A panel of its own, apart from the progress above and the settings below; what
+   is inside stays in line with them. */
+.cp-sort {
+    --pad: 14px;
+    margin: 20px 10px 14px;
+    padding-bottom: 14px;
+    border: 1px solid var(--line);
+    background: rgb(31 28 25 / 0.82);
+}
+.cp-sort > .fx-head:first-child {
+    margin-bottom: 12px;
+    padding-top: 11px;
+    border-bottom: 1px solid var(--hair);
+    background: var(--tint);
+}
+.cp-sort > .fx-head:first-child h2 {
+    font-size: 14px;
+}
+/* What the results are sorted by, and in which direction. */
+.cp-sort .on {
+    position: relative;
+}
+.cp-sort .on::after {
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: 4px;
+    border: solid transparent;
+    border-width: 0 5px 7px;
+    border-bottom-color: var(--hot);
+}
+.cp-sort .ob .on::after {
+    top: calc(50% - 4px);
+    right: 10px;
+    left: auto;
+}
+.cp-sort .rp-item.on::after {
+    top: -4px;
+    left: 1px;
+}
+.cp-sort.down .on::after {
+    transform: rotate(180deg);
+}
+.cp-bar {
+    display: flex;
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 24px;
+    padding-top: 8px;
+    font-size: 12px;
+    color: var(--ink2);
+}
+.cp-in select {
+    height: 30px;
+    padding: 0 4px;
+    font: 12px var(--font);
+    color: var(--ink);
+    background: var(--panel);
+    border: 1px solid var(--hair);
+}
+.rs-n small {
+    display: block;
+    font-size: 14px;
+    line-height: 16px;
+    color: var(--ink);
+}
+.rs-n small.on {
+    color: var(--hot);
+}
+.rs-n small span {
+    margin-left: 1px;
+    font: 11px / 13px var(--font);
+    color: var(--ink2);
+}
+.rs-l li:has(.full) {
+    contain-intrinsic-height: auto 106px;
+}
+/* The names of the values are longer than seeds. */
+.rs-l li:has(.full) .rs-n {
+    width: 138px;
+    margin-right: -16px;
+}
+.rs-a.full {
+    container-type: inline-size;
+    flex: 1;
+    min-width: 0;
+    gap: 0;
+}
+.rs-y {
+    display: grid;
+    grid-template-columns: 158px minmax(0, 1fr);
+    align-items: center;
+    gap: 2px 10px;
+    width: 100%;
+    padding: 5px 0;
+}
+.rs-y + .rs-y {
+    border-top: 1px dotted var(--hair);
+}
+.rs-a.full .rs-d {
+    padding-top: 4px;
+}
+.cp-s {
+    display: grid;
+    gap: 3px;
+}
+.cp-f {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1px 14px;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--ink2);
+}
+.cp-f > span {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.cp-f svg + svg {
+    margin-left: -4px;
+}
+.cp-f img {
+    width: 17px;
+    height: 17px;
+}
+.cp-f .on,
+.cp-f .on b {
+    color: var(--hot);
+}
+.cp-f b {
+    position: relative;
+    top: 1px;
+    font-size: 13px;
+    color: var(--ink);
+}
+.cp-f .no {
+    opacity: 0.5;
+}
+.cp-r {
+    display: grid;
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    gap: 2px 0;
+}
+.cp-r > span {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+}
+.cp-r img {
+    flex: none;
+    width: 16px;
+    height: 16px;
+}
+.cp-r b {
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--ink2);
+}
+.cp-r .kept b {
+    font-weight: 700;
+    color: var(--ink);
+}
+.cp-r .on b {
+    font-weight: 700;
+    color: var(--hot);
+}
+@container (width < 670px) {
+    .rs-y {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+@container (width < 510px) {
+    /* Without empty places there is room for all of them. */
+    .cp-r {
+        grid-template-columns: repeat(auto-fill, minmax(54px, 1fr));
+    }
+    .cp-r .empty {
+        display: none;
+    }
 }
 .rs-power {
     padding: 0 var(--pad);
@@ -2212,6 +2523,17 @@ svg {
     }
     .gx-types {
         display: none !important;
+    }
+    /* Two seeds of 8 digits fit only under the label. */
+    .sr-seeds {
+        flex-wrap: wrap;
+    }
+    .sr-seeds > span:first-child {
+        order: -2;
+        width: calc(100% - 40px);
+    }
+    .sr-seeds .fx-x {
+        order: -1;
     }
     .fx-left .fx-head {
         column-gap: 8px;

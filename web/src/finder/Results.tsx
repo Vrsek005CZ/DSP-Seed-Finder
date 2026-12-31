@@ -6,48 +6,80 @@ import {
     createEffect,
     createMemo,
     createSignal,
+    on,
     onCleanup,
     onMount,
 } from "solid-js"
-import { Btn, Head, Stepper } from "./controls"
+import {
+    CompareBar,
+    ComparePanel,
+    SystemFacts,
+    Values,
+    isDetailed,
+} from "./ComparePanel"
+import { isTooMany, ordered } from "./compare"
+import { Btn, Check, Head, Menu, Stepper } from "./controls"
 import { isPreparedFor } from "./core"
 import { FastSearch } from "./FastSearch"
-import { choose, seed, setSeed } from "./galaxy"
+import {
+    aboutFound,
+    distances,
+    exportFinds,
+    exportTable,
+    nameForSearch,
+    saveSearch,
+    whyNotKept,
+} from "./finds"
+import { MapStar, choose, seed, setSeed } from "./galaxy"
 import { canKeep } from "./keeper"
 import { t } from "./lang"
 import { page, setPage } from "./library"
 import { setState } from "./model"
 import { place, readyCount } from "./prepared"
 import {
-    ALL_SEEDS,
-    FoundStar,
+    ENOUGH,
     MOST_THREADS,
     blocked,
     broken,
     finished,
     found,
+    isBegun,
     isFull,
+    isOver,
     loadSystems,
     odds,
     pause,
     query,
+    range,
     run,
+    runRange,
     search,
     searching,
+    setRange,
+    setStops,
     setThreads,
+    share,
     speed,
+    stops,
     systems,
     threads,
     upToDate,
     waiting,
 } from "./search"
+import {
+    EVERY_SEED,
+    MOST_FOUND,
+    SeedRange,
+    rangeOrAll,
+    readTyped,
+} from "./seeds"
+import { SaveBox } from "./Saved"
 import { StarPicture } from "./SystemDrawing"
 
 const whyNoSearch = () => {
     const why = blocked()
     return why && t().search.blocked[why]
 }
-const share = () => ((run()?.next ?? 0) / ALL_SEEDS) * 100
 
 /** Opens a found galaxy with the settings it was found with. */
 export function openFound(n: number) {
@@ -84,10 +116,61 @@ const canBeFaster = () =>
     isPreparedFor(query().game) &&
     (odds()?.seconds ?? 0) > LONG
 
+const SeedField: Component<{ end: keyof SeedRange }> = (props) => {
+    let field!: HTMLInputElement
+    // What cannot be read stays as it was typed.
+    createEffect(
+        on(range, (r) => {
+            const n = r[props.end]
+            if (Number.isNaN(n)) return
+            field.value = n === EVERY_SEED[props.end] ? "" : String(n)
+        }),
+    )
+    const bad = () => blocked() === "range"
+    return (
+        <input
+            ref={field}
+            class="fx-amount num"
+            classList={{ bad: bad() }}
+            placeholder={String(EVERY_SEED[props.end])}
+            autocomplete="off"
+            aria-label={t().search.range[props.end]}
+            aria-invalid={bad()}
+            data-why={bad() ? t().search.blocked.range : undefined}
+            data-tip={bad() ? undefined : t().search.range.hint}
+            onChange={(e) => {
+                const typed = readTyped(e.currentTarget.value, props.end)
+                setRange({ ...range(), ...(typed ?? { [props.end]: NaN }) })
+            }}
+            onKeyDown={(e) =>
+                e.key === "Enter" && !e.isComposing && e.currentTarget.blur()
+            }
+        />
+    )
+}
+/** Which seeds to look through. */
+const RangeBox: Component = () => (
+    <div class="sr-seeds">
+        <span>{t().search.range.label}</span>
+        <SeedField end="first" />
+        <span>{t().search.range.to}</span>
+        <SeedField end="last" />
+        <button
+            type="button"
+            class="fx-x"
+            hidden={!rangeOrAll(range())}
+            aria-label={t().search.range.all}
+            title={t().search.range.all}
+            onClick={() => setRange(EVERY_SEED)}
+        />
+    </div>
+)
+
 export const SearchBox: Component = () => {
-    const goesOn = () => upToDate() && !finished() && !!run()?.next
+    const isBegunNow = () => upToDate() && isBegun()
     return (
         <div class="fx-go">
+            <RangeBox />
             <div class="rare">
                 <Show
                     when={!blocked() && odds()}
@@ -105,12 +188,13 @@ export const SearchBox: Component = () => {
                     {(o) => (
                         <>
                             <span>{t().search.odds(o().one, o().tried)}</span>
-                            <span>
+                            <span hidden={upToDate() && finished()}>
                                 {o().seconds === null
                                     ? t().search.measuring
                                     : t().search.takes(
                                           o().seconds!,
-                                          upToDate() && !!run()?.next,
+                                          isBegunNow(),
+                                          !!rangeOrAll(range()),
                                       )}
                             </span>
                         </>
@@ -123,6 +207,13 @@ export const SearchBox: Component = () => {
                         {t().search.faster}
                     </button>
                 </Show>
+            </div>
+            <div class="sr-stops">
+                <Check
+                    text={t().search.stops(ENOUGH)}
+                    on={stops()}
+                    set={setStops}
+                />
             </div>
             <Show
                 when={!searching()}
@@ -140,19 +231,23 @@ export const SearchBox: Component = () => {
                     why={whyNoSearch()}
                     onClick={() => {
                         setPage("results")
-                        if (!upToDate() || !finished()) search()
+                        if (!upToDate() || !isOver()) search()
                     }}
                 >
                     <Show
-                        when={upToDate() && run()?.next}
+                        when={isBegunNow()}
                         fallback={
                             <>
                                 <b>{t().search.start}</b>
-                                <span>{t().search.all}</span>
+                                <span>
+                                    {blocked() === "range"
+                                        ? t().search.range.bad
+                                        : t().search.seeds(rangeOrAll(range()))}
+                                </span>
                             </>
                         }
                     >
-                        <b>{goesOn() ? t().search.goOn : t().search.results}</b>
+                        <b>{isOver() ? t().search.results : t().search.goOn}</b>
                         <span>{t().search.brief(found().length, share())}</span>
                         <Bar />
                     </Show>
@@ -164,55 +259,29 @@ export const SearchBox: Component = () => {
 
 // ---------- the page ----------
 
-const System: Component<{ star: FoundStar }> = (props) => (
+const System: Component<{ star: MapStar }> = (props) => (
     <span class="rs-s">
         <svg width="30" height="30" viewBox="-15 -15 30 30" aria-hidden="true">
             <StarPicture stars={[props.star.kind]} r={7} />
         </svg>
         <span>
             <b>{props.star.name}</b>
-            <small>
-                {props.star.index
-                    ? t().search.star(
-                          props.star.kind,
-                          +props.star.distance.toFixed(1),
-                      )
-                    : t().left.starting}
-            </small>
+            <small>{aboutFound(props.star)}</small>
         </span>
     </span>
 )
 
-/** At most so many distances are written for one galaxy. */
-const MOST_LINKS = 4
-/** How far from each other the systems are, where the cards ask about it. */
-function distances(seed: number): string[] {
-    const all = systems[seed]
-    if (!all) return []
-    return run()!
-        .query.cards.flatMap((card, i) =>
-            (card.links ?? []).flatMap(({ to }) =>
-                all[i]!.flatMap((a, j) =>
-                    all[to]!.slice(to === i ? j + 1 : 0).map((b) => {
-                        const [x, y, z] = a.position
-                        const [u, v, w] = b.position
-                        const d = Math.hypot(x - u, y - v, z - w)
-                        return t().search.apart(a.name, b.name, +d.toFixed(1))
-                    }),
-                ),
-            ),
-        )
-        .slice(0, MOST_LINKS)
-}
-
 const Row: Component<{ seed: number }> = (props) => {
     let row!: HTMLLIElement
+    const [isNear, setNear] = createSignal(false)
+    const stars = () => (isNear() ? systems[props.seed]?.flat() : undefined)
     onMount(() => {
         // Only what is looked at.
         const seen = new IntersectionObserver((list) => {
             if (!list.some((e) => e.isIntersecting)) return
             seen.disconnect()
-            loadSystems(props.seed)
+            setNear(true)
+            void loadSystems(props.seed, true)
         })
         seen.observe(row)
         onCleanup(() => seen.disconnect())
@@ -220,12 +289,25 @@ const Row: Component<{ seed: number }> = (props) => {
     return (
         <li ref={row} classList={{ on: seed() === props.seed }}>
             <button type="button" onClick={() => openFound(props.seed)}>
-                <span class="rs-n num">{props.seed}</span>
-                <span class="rs-a">
-                    <For each={systems[props.seed]?.flat()}>
-                        {(star) => <System star={star} />}
+                <span class="rs-n num">
+                    {props.seed}
+                    <Values seed={props.seed} />
+                </span>
+                <span class="rs-a" classList={{ full: isDetailed() }}>
+                    <For each={stars()}>
+                        {(star) => (
+                            <Show
+                                when={isDetailed()}
+                                fallback={<System star={star} />}
+                            >
+                                <span class="rs-y">
+                                    <System star={star} />
+                                    <SystemFacts star={star} />
+                                </span>
+                            </Show>
+                        )}
                     </For>
-                    <Show when={distances(props.seed).length}>
+                    <Show when={stars() && distances(props.seed).length}>
                         <span class="rs-d">
                             <For each={distances(props.seed)}>
                                 {(text) => <small>{text}</small>}
@@ -238,11 +320,85 @@ const Row: Component<{ seed: number }> = (props) => {
     )
 }
 
+/** Saves the finds, or writes them into a file. */
+const Keep: Component = () => {
+    /** Percent of the table that is done; null = none is being made. */
+    const [done, setDone] = createSignal<number | null>(null)
+    const table = async () => {
+        if (done() !== null) return
+        setDone(0)
+        await exportTable(setDone)
+        setDone(null)
+    }
+    return (
+        <Show
+            when={!whyNotKept()}
+            fallback={
+                <Btn why={whyNotKept()} onClick={() => {}}>
+                    {t().search.save}
+                </Btn>
+            }
+        >
+            <SaveBox
+                label={t().search.save}
+                title={t().search.saveAs}
+                section="searches"
+                name={nameForSearch}
+                onSave={saveSearch}
+            />
+            <Menu
+                class="sv"
+                button={
+                    done() === null
+                        ? t().search.export
+                        : t().search.exporting(done()!)
+                }
+            >
+                {(close) => (
+                    <>
+                        <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                                exportFinds()
+                                close()
+                            }}
+                        >
+                            {t().search.exportFile}
+                        </button>
+                        <Btn
+                            role="menuitem"
+                            why={isTooMany() ? t().compare.tooMany : null}
+                            onClick={() => {
+                                void table()
+                                close()
+                            }}
+                        >
+                            {t().search.exportTable}
+                        </Btn>
+                    </>
+                )}
+            </Menu>
+        </Show>
+    )
+}
+
+/** So many rows are there at once, until more of them are asked for. */
+const ROWS = 500
+
 export const ResultsPage: Component = () => {
+    const [rows, setRows] = createSignal(ROWS)
+    createEffect(
+        on(
+            () => run()?.key,
+            () => setRows(ROWS),
+            { defer: true },
+        ),
+    )
     const [copied, setCopied] = createSignal(false)
     const copy = async () => {
         try {
-            await navigator.clipboard.writeText(found().join("\n"))
+            await navigator.clipboard.writeText(ordered().join("\n"))
             setCopied(true)
         } catch {
             // Not allowed here; the numbers can still be selected.
@@ -263,7 +419,9 @@ export const ResultsPage: Component = () => {
               : finished()
                 ? t().search.finished
                 : isFull()
-                  ? t().search.full(found().length)
+                  ? found().length < MOST_FOUND
+                      ? t().search.full(found().length)
+                      : t().search.most(MOST_FOUND)
                   : t().search.paused,
     )
     return (
@@ -289,13 +447,26 @@ export const ResultsPage: Component = () => {
                     <div class="rs-top">
                         <h1>{t().search.found(found().length)}</h1>
                         <Show when={found().length}>
-                            <button type="button" onClick={copy}>
-                                {copied() ? t().search.copied : t().search.copy}
-                            </button>
+                            <div class="ed-or">
+                                <Keep />
+                                <button type="button" onClick={copy}>
+                                    {copied()
+                                        ? t().search.copied
+                                        : t().search.copy}
+                                </button>
+                            </div>
                         </Show>
                         <p>
-                            {state()} {t().search.checked(r().next, share())}
+                            {state()}{" "}
+                            {t().search.checked(
+                                r().next - r().first,
+                                share(),
+                                rangeOrAll(runRange()),
+                            )}
                         </p>
+                        <Show when={found().length}>
+                            <CompareBar />
+                        </Show>
                         <Bar />
                     </div>
                     <Show when={!upToDate() && !searching()}>
@@ -312,13 +483,30 @@ export const ResultsPage: Component = () => {
                             <p class="rs-none">
                                 {searching()
                                     ? t().search.nothingYet
-                                    : t().search.nothing}
+                                    : finished()
+                                      ? t().search.nothingAtAll(
+                                            !!rangeOrAll(runRange()),
+                                        )
+                                      : t().search.nothing}
                             </p>
                         }
                     >
                         <ul class="rs-l">
-                            <For each={found()}>{(n) => <Row seed={n} />}</For>
+                            <For each={ordered().slice(0, rows())}>
+                                {(n) => <Row seed={n} />}
+                            </For>
                         </ul>
+                        <Show when={ordered().length > rows()}>
+                            <p class="rs-old">
+                                {t().search.shown(rows(), ordered().length)}{" "}
+                                <button
+                                    type="button"
+                                    onClick={() => setRows(rows() + ROWS)}
+                                >
+                                    {t().search.showMore}
+                                </button>
+                            </p>
+                        </Show>
                     </Show>
                 </div>
             )}
@@ -331,7 +519,7 @@ export const ResultsPage: Component = () => {
 export const SearchPanel: Component = () => (
     <>
         <Head title={t().search.howFar}>
-            <Show when={run()?.next && upToDate() && !searching()}>
+            <Show when={isBegun() && upToDate() && !searching()}>
                 <button type="button" onClick={() => search(true)}>
                     {t().search.again}
                 </button>
@@ -355,6 +543,9 @@ export const SearchPanel: Component = () => (
                 </dd>
             </div>
         </dl>
+        <Show when={!searching() && found().length}>
+            <ComparePanel />
+        </Show>
         <FastSearch />
         <Head title={t().search.power} />
         <div class="rs-power">
@@ -375,9 +566,9 @@ export const SearchPanel: Component = () => (
 
 /** Goes through the found galaxies; shown when the seed is one of them. */
 export const FoundSteps: Component = () => {
-    const at = createMemo(() => found().indexOf(seed()))
+    const at = createMemo(() => ordered().indexOf(seed()))
     const go = (by: number) => {
-        const n = found()[at() + by]
+        const n = ordered()[at() + by]
         if (n !== undefined) openFound(n)
     }
     return (

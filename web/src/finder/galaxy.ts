@@ -10,7 +10,8 @@ import {
     StarKind,
     resourceInfo,
 } from "./game"
-import { RESOURCE_RATES, STAR_COUNTS } from "./model"
+import { t } from "./lang"
+import { RESOURCE_RATES, STAR_COUNTS, formatAmount } from "./model"
 
 /** Amounts by resource in the usual order; an ocean has 0. */
 export type Amount = [key: ResourceKey, amount: number]
@@ -28,6 +29,8 @@ export interface MapPlanet {
     /** Seconds for one trip around. */
     period: number
     locked: boolean
+    /** Inside the largest Dyson sphere. */
+    inDyson: boolean
     has: Amount[]
 }
 export interface MapStar {
@@ -38,6 +41,8 @@ export interface MapStar {
     radius: number
     /** Largest Dyson sphere, AU. */
     dyson: number
+    /** Dark Fog hives at the start of a game. */
+    hives: number
     /** Light years from the start. */
     distance: number
     position: Position
@@ -55,6 +60,15 @@ export interface MapGalaxy {
     starCount: number
     resources: number
     stars: MapStar[]
+}
+
+/** `infinite` = ores have no amounts, only numbers of veins. */
+export function amountText([key, n]: Amount, infinite: boolean) {
+    const { unit } = resourceInfo(key)
+    if (unit === null) return t().galaxy.ocean
+    return unit === "ore" && infinite
+        ? t().galaxy.veins(n)
+        : formatAmount(n, unit)
 }
 
 // ---------- from the core ----------
@@ -93,7 +107,7 @@ export const starKind = (s: Pick<Star, "type" | "spectr">): StarKind =>
 const inOrder = (has: Map<ResourceKey, number>): Amount[] =>
     RESOURCES.filter((r) => has.has(r.key)).map((r) => [r.key, has.get(r.key)!])
 
-function readPlanet(p: Planet): MapPlanet {
+function readPlanet(p: Planet, star: Star): MapPlanet {
     const has = new Map<ResourceKey, number>()
     if ("actualVeins" in p)
         for (const v of p.actualVeins) {
@@ -104,6 +118,9 @@ function readPlanet(p: Planet): MapPlanet {
     const ocean = OCEANS[p.theme.waterItemId]
     if (ocean) has.set(ocean, 0)
     const kind = PLANET_KINDS.find((k) => k.themes.includes(p.theme.id))!
+    /** A moon is as far from the star as its giant. */
+    const { orbitRadius } =
+        star.planets.find((g) => g.index === p.orbitAround) ?? p
     return {
         index: p.index,
         numeral: NUMERALS[p.index]!,
@@ -114,16 +131,17 @@ function readPlanet(p: Planet): MapPlanet {
         orbit: p.orbitIndex,
         period: p.orbitalPeriod,
         locked: p.orbitalPeriod === p.rotationPeriod,
+        inDyson: Math.fround(orbitRadius * METERS_PER_AU) < star.dysonRadius,
         has: inOrder(has),
     }
 }
 
-function readStar(s: Star): MapStar {
+export function readStar(s: Star): MapStar {
     const [x, y, z] = s.position
     const distance = Math.hypot(x, y, z)
     const flat = Math.hypot(x, z)
     const stretch = flat > 1e-9 ? distance / flat : 0
-    const planets = s.planets.map(readPlanet)
+    const planets = s.planets.map((p) => readPlanet(p, s))
     const sum = new Map<ResourceKey, number>()
     for (const p of planets)
         for (const [key, n] of p.has) sum.set(key, (sum.get(key) ?? 0) + n)
@@ -135,6 +153,7 @@ function readStar(s: Star): MapStar {
         luminosity: s.luminosity,
         radius: s.radius,
         dyson: s.dysonRadius / METERS_PER_AU,
+        hives: s.initialHiveCount,
         distance,
         position: s.position,
         x: x * stretch,

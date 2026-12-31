@@ -25,6 +25,27 @@ pub fn generate(seed: JsValue, gameDesc: JsValue) -> Result<JsValue, serde_wasm_
     galaxy.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
 }
 
+/// Only some stars of a galaxy, the lowest index first: the veins of all planets
+/// would take much longer.
+#[wasm_bindgen(js_name = generateStars)]
+#[allow(non_snake_case)]
+pub fn generate_stars(
+    seed: i32,
+    gameDesc: JsValue,
+    stars: Vec<usize>,
+) -> Result<JsValue, serde_wasm_bindgen::Error> {
+    let game_desc: GameDesc = serde_wasm_bindgen::from_value(gameDesc)?;
+    let habitable_count = Cell::new(0_i32);
+    let galaxy = create_galaxy(seed, &game_desc, &habitable_count);
+    // The stars must not move in memory: their planets point at them.
+    let some: Vec<_> = galaxy
+        .stars
+        .iter()
+        .filter(|s| stars.contains(&s.star.index))
+        .collect();
+    some.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+}
+
 #[wasm_bindgen]
 #[allow(non_snake_case)]
 pub fn searchStar(

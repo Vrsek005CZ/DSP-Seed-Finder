@@ -11,7 +11,14 @@ import {
     onMount,
     splitProps,
 } from "solid-js"
-import { RESOURCES, ResourceInfo, ResourceKey, resourceInfo } from "./game"
+import {
+    KindId,
+    PLANET_GROUPS,
+    RESOURCES,
+    ResourceInfo,
+    ResourceKey,
+    resourceInfo,
+} from "./game"
 import { t } from "./lang"
 import {
     FAR,
@@ -24,6 +31,7 @@ import {
     toggleWanted,
     wantedKeys,
 } from "./model"
+import { PlanetPicture } from "./SystemDrawing"
 
 export const Head: Component<{ title: string; children?: JSX.Element }> = (
     props,
@@ -89,6 +97,69 @@ export const Btn: Component<
     )
 }
 
+export const Check: Component<{
+    text: string
+    on: boolean
+    set: (on: boolean) => void
+}> = (props) => (
+    <label class="gx-check">
+        <input
+            type="checkbox"
+            checked={props.on}
+            onChange={(e) => props.set(e.currentTarget.checked)}
+        />
+        {props.text}
+    </label>
+)
+
+/** Pictures of all planet types. */
+export const KindPicker: Component<{
+    on: (kind: KindId) => boolean
+    /** Why it cannot be chosen, or null. */
+    why?: (kind: KindId) => string | null
+    onToggle: (kind: KindId) => void
+    /** Something more next to every type. */
+    extra?: (kind: KindId) => JSX.Element
+}> = (props) => (
+    <div class="pk">
+        <For each={PLANET_GROUPS}>
+            {(g) => (
+                <>
+                    <h3>{t().kindGroups[g.group]}</h3>
+                    <div class="pk-g">
+                        <For each={g.kinds}>
+                            {(k) => (
+                                <div class="pk-i">
+                                    <Btn
+                                        classList={{ on: props.on(k.id) }}
+                                        on={props.on(k.id)}
+                                        name={t().kinds[k.id]}
+                                        why={props.why?.(k.id)}
+                                        onClick={() => props.onToggle(k.id)}
+                                    >
+                                        <svg
+                                            width="44"
+                                            height="44"
+                                            viewBox="-22 -22 44 44"
+                                        >
+                                            <PlanetPicture
+                                                kinds={[k.id]}
+                                                r={k.giant ? 18 : 15}
+                                            />
+                                        </svg>
+                                        <span>{t().kinds[k.id]}</span>
+                                    </Btn>
+                                    {props.extra?.(k.id)}
+                                </div>
+                            )}
+                        </For>
+                    </div>
+                </>
+            )}
+        </For>
+    </div>
+)
+
 /** Least amount of a resource; empty = any amount. */
 export const AmountInput: Component<{
     resource: ResourceInfo
@@ -146,13 +217,19 @@ export const ResourcePicker: Component<{
     /** What the planets on the card bring to the system. */
     given?: (key: ResourceKey) => (Given & { from: string }) | null
     compact?: boolean
-    edit: (fn: (w: Wanted) => void) => void
+    /** They are only chosen; amounts do not matter. */
+    noAmounts?: boolean
+    edit?: (fn: (w: Wanted) => void) => void
+    /** Instead of `edit`. */
+    onToggle?: (key: ResourceKey) => void
+    /** Something more next to every resource. */
+    extra?: (key: ResourceKey) => JSX.Element
 }> = (props) => {
     const given = (key: ResourceKey) => props.given?.(key) ?? null
     const on = (key: ResourceKey) =>
         props.wanted[key] !== undefined || given(key) !== null
     const setAmount = (key: ResourceKey, n: number) =>
-        props.edit((w) => {
+        props.edit?.((w) => {
             const have = given(key)
             // Not more than the planets have: nothing to ask for.
             if (have && n <= have.least) delete w[key]
@@ -161,7 +238,8 @@ export const ResourcePicker: Component<{
     const click = (key: ResourceKey) => {
         // It stays on for the planets; only an amount of its own can go.
         if (given(key) && props.wanted[key] === undefined) return
-        props.edit((w) => toggleWanted(w, key))
+        props.onToggle?.(key)
+        props.edit?.((w) => toggleWanted(w, key))
     }
     return (
         <div class="rp" classList={{ compact: props.compact }}>
@@ -195,6 +273,7 @@ export const ResourcePicker: Component<{
                                             <img src={r.icon} alt="" />
                                             <span>{t().resources[r.key]}</span>
                                         </Btn>
+                                        {props.extra?.(r.key)}
                                         <Show
                                             when={
                                                 !props.compact &&
@@ -218,7 +297,13 @@ export const ResourcePicker: Component<{
                     </div>
                 )}
             </For>
-            <Show when={props.compact && wantedKeys(props.wanted).length}>
+            <Show
+                when={
+                    props.compact &&
+                    !props.noAmounts &&
+                    wantedKeys(props.wanted).length
+                }
+            >
                 <ul class="rp-list">
                     <For each={wantedKeys(props.wanted)}>
                         {(key) => {
@@ -241,7 +326,7 @@ export const ResourcePicker: Component<{
                                             t().resources[key],
                                         )}
                                         onClick={() =>
-                                            props.edit((w) =>
+                                            props.edit?.((w) =>
                                                 toggleWanted(w, key),
                                             )
                                         }

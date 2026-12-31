@@ -2,13 +2,7 @@
 // right, the dspbp night sky behind everything.
 import { Component, For, Show, createEffect, createMemo } from "solid-js"
 import "./finder.css"
-import {
-    PLANET_GROUPS,
-    ResourceKey,
-    STARS,
-    StarKind,
-    resourceInfo,
-} from "./game"
+import { ResourceKey, STARS, StarKind, resourceInfo } from "./game"
 import { LANGUAGES, chooseLanguage, language, t } from "./lang"
 import {
     needOf,
@@ -77,6 +71,7 @@ import {
     Btn,
     DistanceRuler,
     Head,
+    KindPicker,
     Menu,
     ResourcePicker,
     Stepper,
@@ -86,6 +81,7 @@ import type { CardMatch } from "./core"
 import { choose, galaxy, matches } from "./galaxy"
 import { GalaxyPage, StarPanel } from "./GalaxyPage"
 import { found, isImpossible, run } from "./search"
+import { openSearch } from "./finds"
 import { ResultsPage, SearchBox, SearchPanel } from "./Results"
 import { MessageBar, SaveBox, SavedHelp, SavedPage } from "./Saved"
 import { Sky } from "./Sky"
@@ -1004,50 +1000,11 @@ const PlanetPanel: Component = () => {
                     </button>
                 </Show>
             </Head>
-            <div class="pk">
-                <For each={PLANET_GROUPS}>
-                    {(g) => (
-                        <>
-                            <h3>{t().kindGroups[g.group]}</h3>
-                            <div class="pk-g">
-                                <For each={g.kinds}>
-                                    {(k) => (
-                                        <Btn
-                                            classList={{
-                                                on: slot().kinds.includes(k.id),
-                                            }}
-                                            on={slot().kinds.includes(k.id)}
-                                            name={t().kinds[k.id]}
-                                            why={why.slot(
-                                                slot().id,
-                                                { kinds: [] },
-                                                { kinds: [k.id] },
-                                            )}
-                                            onClick={() =>
-                                                setKinds((kinds) =>
-                                                    toggle(kinds, k.id),
-                                                )
-                                            }
-                                        >
-                                            <svg
-                                                width="44"
-                                                height="44"
-                                                viewBox="-22 -22 44 44"
-                                            >
-                                                <PlanetPicture
-                                                    kinds={[k.id]}
-                                                    r={k.giant ? 18 : 15}
-                                                />
-                                            </svg>
-                                            <span>{t().kinds[k.id]}</span>
-                                        </Btn>
-                                    )}
-                                </For>
-                            </div>
-                        </>
-                    )}
-                </For>
-            </div>
+            <KindPicker
+                on={(k) => slot().kinds.includes(k)}
+                why={(k) => why.slot(slot().id, { kinds: [] }, { kinds: [k] })}
+                onToggle={(k) => setKinds((kinds) => toggle(kinds, k))}
+            />
             <Head title={t().planet.resources} />
             <ResourcePicker
                 compact
@@ -1235,7 +1192,7 @@ export const Finder: Component = () => {
                         <ResultsPage />
                     </Show>
                     <Show when={page() === "saved"}>
-                        <SavedPage />
+                        <SavedPage onShow={openSearch} />
                     </Show>
                     <Show when={page() === "cards"}>
                         <Show

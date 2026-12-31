@@ -1,5 +1,5 @@
 // Generates galaxies with the core of DSP Seed Finder, away from the page.
-import init, { SystemFinder, generate } from "worldgen-wasm"
+import init, { SystemFinder, generate, generateStars } from "worldgen-wasm"
 import { CardMatch, Query, gameDesc } from "./core"
 
 const ready = init()
@@ -27,15 +27,14 @@ self.onmessage = async (e: MessageEvent) => {
             answer(generate(seed, gameDesc(starCount, resources)))
         } else if (type === "match") answer(match(seed, e.data.query))
         else {
-            // The names and distances only; veins would take much longer.
+            // Veins of the whole galaxy would take much longer.
             const wanted: Query = e.data.query
-            const { stars } = generate(seed, {
-                ...wanted.game,
-                useActualVeins: false,
-            })
+            const cards = match(seed, wanted).map((m) => m.taken)
+            const some = Uint32Array.from(cards.flat())
+            const stars: Star[] = generateStars(seed, wanted.game, some)
             answer(
-                match(seed, wanted).map((m) =>
-                    m.taken.map((i) => ({ ...stars[i], planets: [] })),
+                cards.map((taken) =>
+                    taken.map((i) => stars.find((s) => s.index === i)),
                 ),
             )
         }

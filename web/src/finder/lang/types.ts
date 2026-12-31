@@ -85,6 +85,7 @@ export interface Amounts {
 export interface ImportFacts {
     galaxies: number
     systems: number
+    searches: number
     /** Already saved here. */
     known: number
     unreadable: number

@@ -4,6 +4,7 @@
 // Sentences are functions that get facts (see types.ts), not pieces of text, so
 // that every language can order and inflect them in its own way.
 import { KindId, ResourceKey, StarKind, kindOf, resourceInfo } from "../game"
+import type { SeedRange } from "../seeds"
 import { eachOnce, writeAmount } from "./tools"
 import type {
     Amounts,
@@ -662,7 +663,21 @@ export const en = {
     search: {
         start: "Start search",
         startNew: "Start a new search",
-        all: "All 100 million seeds",
+        /** What will be looked through; null = all seeds. */
+        seeds: (r: SeedRange | null) =>
+            r ? `Seeds ${r.first} to ${r.last}` : "All 100 million seeds",
+        /** Does it stop by itself after every so many finds? */
+        stops: (n: number) => `Stop after every ${whole(n)} found`,
+        /** Two fields: "Seeds … to …". */
+        range: {
+            label: "Seeds",
+            to: "to",
+            first: "First seed",
+            last: "Last seed",
+            all: "Search all seeds",
+            hint: "Empty = no limit. You can also write both at once, for example 200000-400000",
+            bad: "Check the range of seeds",
+        },
         goOn: "Continue search",
         results: "Show results",
         stop: "Stop",
@@ -674,6 +689,7 @@ export const en = {
             empty: "Add a system first, so that there is something to look for.",
             impossible:
                 "One of the cards is marked as impossible: no galaxy has such a system. Change it first.",
+            range: "The first seed must not be higher than the last one, and both are numbers from 0 to 99999999.",
         },
 
         rarity: "How rare it is",
@@ -688,9 +704,10 @@ export const en = {
                   : one < 10
                     ? `About ${Math.round(100 / one)}% of seeds`
                     : `About 1 in ${roughly(one)} seeds`,
-        /** `rest` = some seeds have already been checked. */
-        takes: (seconds: number, rest: boolean) =>
-            `${rest ? "The rest takes" : "All 100 million take"} about ${timeText(seconds)}`,
+        /** `rest` = some seeds have already been checked; `some` = it is not
+         *  about all seeds. */
+        takes: (seconds: number, rest: boolean, some: boolean) =>
+            `${rest ? "The rest takes" : some ? "These seeds take" : "All 100 million take"} about ${timeText(seconds)}`,
 
         found: (n: number) => (n ? `${whole(n)} found` : "Nothing found yet"),
         running: "Searching.",
@@ -700,13 +717,41 @@ export const en = {
         finished: "Finished.",
         full: (n: number) =>
             `Stopped at ${whole(n)}. Continue for more, or make the cards stricter.`,
+        most: (n: number) =>
+            `Stopped at ${whole(n)}, more cannot be kept. Make the cards stricter, or search fewer seeds.`,
+        /** Not all rows are there at once. */
+        shown: (n: number, of: number) =>
+            `These are ${whole(n)} of ${whole(of)}.`,
+        showMore: "Show more",
         broken: "The search failed and stopped. Continue tries it again.",
-        checked: (n: number, share: number) =>
-            `${whole(n)} seeds checked, ${percent(share)} of all.`,
+        /** `r` = the range; null = all seeds. */
+        checked: (n: number, share: number, r: SeedRange | null) =>
+            `${n === 1 ? "1 seed" : `${whole(n)} seeds`} checked, ${percent(share)} of ${r ? `those from ${r.first} to ${r.last}` : "all"}.`,
         outdated:
-            "The cards on the left have changed since. This is what was found for the old ones.",
+            "The cards on the left or the range of seeds have changed since. This is what was found before.",
         nothingYet: "Galaxies appear here as soon as they are found.",
         nothing: "Continue the search, or ask for less.",
+        /** Everything has been checked; `some` = it was only a range. */
+        nothingAtAll: (some: boolean) =>
+            some
+                ? "None of these seeds has everything. Search other seeds, or ask for less."
+                : "No seed has everything. Ask for less.",
+        save: "Save results",
+        saveAs: "Save these results as",
+        export: "Export",
+        exportFile: "File for this page (.json)",
+        exportTable: "Table for a spreadsheet (.csv)",
+        exporting: (share: number) => `Exporting, ${percent(share)}`,
+        /** Why finds from an older version cannot be saved. */
+        noCards:
+            "The cards that this was found for are not known any more. Start a new search first.",
+        /** What is in the exported table. */
+        table: {
+            seed: "Seed",
+            distances: "Distances",
+            /** `about` = its star and distance, or that you start there. */
+            system: (name: string, about: string) => `${name} (${about})`,
+        },
         copy: "Copy seeds",
         copied: "Copied",
         /** A found system. */
@@ -730,7 +775,7 @@ export const en = {
         threadsHint: (n: number) =>
             `Your processor has ${n}. Fewer threads leave more power for other programs.`,
         howTitle: "How it searches",
-        how: "It goes through the seeds from 0 up on your computer; nothing is sent anywhere. Amounts are the real ones, the same that the Galaxy page shows. You can stop at any time, close the page and continue later from the same place.",
+        how: "It goes through the seeds one after another on your computer; nothing is sent anywhere. Amounts are the real ones, the same that the Galaxy page shows. You can stop at any time, close the page and continue later from the same place.",
 
         /** Leads to `fast` when it would take long. */
         faster: "How to make it much faster",
@@ -739,6 +784,53 @@ export const en = {
         next: "Next found galaxy",
         position: (n: number, of: number) =>
             `${whole(n)} of ${whole(of)} found`,
+    },
+
+    /** Comparing the found galaxies. */
+    compare: {
+        title: "Sort results",
+        hint: "Click what matters to you. Another click turns the order around. A pin keeps something in view without sorting by it.",
+        pin: (name: string) => `Pin ${name}: show it without sorting by it`,
+        unpin: (name: string) => `Unpin ${name}`,
+        unpinAll: "Unpin all",
+        names: {
+            luminosity: "Luminosity",
+            dyson: "Dyson sphere",
+            distance: "Distance",
+            planets: "Planets",
+            giants: "Giants",
+            inDyson: "In the sphere",
+            locked: "Tidally locked",
+            hives: "Dark Fog hives",
+            total: "All resources",
+            ores: "Ores",
+            rare: "Rare",
+            gases: "Gases",
+        },
+        sums: "An average system has 1×. The rarer a resource is, the more its amount counts. Ores are one half of all resources; rare ones and gases are the other half.",
+        shownAs:
+            "How the results show resources and their groups. Groups are also sorted by what is shown.",
+        withoutOil: (amount: string) => `${amount} without crude oil`,
+        amounts: "Amounts",
+        average: "× average",
+        /** So many times more than in an average system. */
+        times: (n: string) => `${n}×`,
+        timesAverage: (n: string) => `${n}× as much as one average system has`,
+        kinds: "Planets of a type",
+        resources: "Resources",
+        facts: "Stars and planets",
+        luminosity: (n: number) => `${n} L`,
+        seed: "Seed",
+        sorted: (name: string, down: boolean) =>
+            `Sorted by ${name}, ${down ? "highest" : "lowest"} first`,
+        /** Whose numbers decide about the order. */
+        scope: "Systems that decide",
+        everywhere: "all systems together",
+        scopeTip:
+            "Amounts and numbers of planets are added up. Of luminosity and spheres the best one counts, of distances the farthest one.",
+        reading: (share: number) => `Reading systems, ${percent(share)}`,
+        tooMany:
+            "All found systems would have to be read, and that would take too long. It works with up to 2,000 galaxies.",
     },
 
     /** Files with prepared answers. */
@@ -790,6 +882,19 @@ export const en = {
         systems: "Systems",
         noSystem:
             "No system yet. Open a card and choose Save system above its drawing.",
+        searches: "Results",
+        noSearch:
+            "No results yet. Search, then choose Save results above what was found.",
+        /** `share` = percent of the range that was checked; null = all of it. */
+        searchText: (
+            found: number,
+            r: SeedRange | null,
+            share: number | null,
+        ) =>
+            `${whole(found)} found, ${share === null ? "" : `${percent(share)} of `}${r ? `seeds ${r.first} to ${r.last}` : "all seeds"} checked.`,
+        show: "Show",
+        showTip:
+            "Replaces the cards on the left and what is on the Results page",
         open: "Open",
         openTip: "Replaces the cards on the left",
         add: "Add",
@@ -827,10 +932,14 @@ export const en = {
         systemName: (s: SystemFacts, distance: string) =>
             s.start ? systemTitle(s) : `${countedTitle(s)}, ${distance}`,
         galaxyName: "My galaxy",
+        /** `galaxy` = name of the saved cards, or empty. */
+        searchName: (galaxy: string, r: SeedRange | null) =>
+            `${galaxy || "Search"}${r ? `, ${r.first} to ${r.last}` : ""}`,
         /** Names of exported files. */
         fileAll: "DSP Seed Finder - saved",
         fileSystem: (name: string) => `DSP system - ${name}`,
         fileGalaxy: (name: string) => `DSP galaxy - ${name}`,
+        fileSearch: (name: string) => `DSP results - ${name}`,
     },
 
     /** What has just happened. */
@@ -856,6 +965,12 @@ export const en = {
                     n.galaxies > 1 ? `${n.galaxies} galaxies` : "1 galaxy",
                 )
             if (n.systems) added.push(plural(n.systems, "system"))
+            if (n.searches)
+                added.push(
+                    n.searches > 1
+                        ? `results of ${n.searches} searches`
+                        : "results of 1 search",
+                )
             if (added.length) out.push(`Added ${listAnd(added)}.`)
             if (n.known)
                 out.push(

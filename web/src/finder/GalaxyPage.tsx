@@ -17,6 +17,7 @@ import {
     Amount,
     MapPlanet,
     MapStar,
+    amountText,
     busy,
     choose,
     chosenStar,
@@ -38,8 +39,8 @@ import {
 import { RESOURCES, STARS, resourceInfo } from "./game"
 import { language, t } from "./lang"
 import { page } from "./library"
-import { INFINITE, formatAmount, setState, state } from "./model"
-import { Head, useWidth } from "./controls"
+import { INFINITE, setState, state } from "./model"
+import { Check, Head, useWidth } from "./controls"
 import { FoundSteps, chooseFound } from "./Results"
 import { query } from "./search"
 import { seedSky } from "./Sky"
@@ -54,13 +55,7 @@ const round = (n: number, digits: number) => +n.toFixed(digits)
 const aboutStar = (s: MapStar) =>
     t().galaxy.about(s.kind, s.index ? round(s.distance, 1) : null)
 
-function amountText([key, n]: Amount) {
-    const { unit } = resourceInfo(key)
-    if (unit === null) return t().galaxy.ocean
-    return unit === "ore" && galaxy()?.resources === INFINITE
-        ? t().galaxy.veins(n)
-        : formatAmount(n, unit)
-}
+const amountOf = (a: Amount) => amountText(a, galaxy()?.resources === INFINITE)
 /** Everything that a system can have, always in the same order. */
 const GROUPS = [
     { name: "basic", from: ["common"] },
@@ -70,7 +65,7 @@ const GROUPS = [
     name: name as "basic" | "rare" | "other",
     resources: RESOURCES.filter((r) => from.includes(r.group)),
 }))
-const amountTip = (a: Amount) => `${t().resources[a[0]]}: ${amountText(a)}`
+const amountTip = (a: Amount) => `${t().resources[a[0]]}: ${amountOf(a)}`
 
 // ---------- the map ----------
 
@@ -181,20 +176,6 @@ const MapBox: Component = () => {
         createEffect(() => made.setLines(lines()))
         createEffect(() => made.setRare(rare()))
     })
-    const Toggle: Component<{
-        text: string
-        on: boolean
-        set: (on: boolean) => void
-    }> = (props) => (
-        <label class="gx-check">
-            <input
-                type="checkbox"
-                checked={props.on}
-                onChange={(e) => props.set(e.currentTarget.checked)}
-            />
-            {props.text}
-        </label>
-    )
     return (
         <>
             <div class="gx-stage">
@@ -257,8 +238,8 @@ const MapBox: Component = () => {
                     </For>
                 </div>
                 <div class="gx-checks">
-                    <Toggle text={t().galaxy.rare} on={rare()} set={setRare} />
-                    <Toggle
+                    <Check text={t().galaxy.rare} on={rare()} set={setRare} />
+                    <Check
                         text={t().galaxy.lines}
                         on={lines()}
                         set={setLines}
@@ -545,7 +526,7 @@ const PlanetRow: Component<{ star: MapStar; of: MapPlanet }> = (props) => {
                                 src={resourceInfo(a[0]).icon}
                                 alt={t().resources[a[0]]}
                             />
-                            <span class="num">{amountText(a)}</span>
+                            <span class="num">{amountOf(a)}</span>
                         </li>
                     )}
                 </For>
@@ -584,7 +565,7 @@ const SystemResources: Component<{ star: MapStar }> = (props) => {
                                         >
                                             {(a) => (
                                                 <b class="num">
-                                                    {amountText(a())}
+                                                    {amountOf(a())}
                                                 </b>
                                             )}
                                         </Show>

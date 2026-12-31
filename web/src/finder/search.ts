@@ -21,10 +21,16 @@ import {
     SearchOrder,
     isPreparedFor,
 } from "./core"
-import { MAX_SEED, starKind } from "./galaxy"
-import type { StarKind } from "./game"
+import { MAX_SEED, MapStar, readStar } from "./galaxy"
+import {
+    PackedSetup,
+    packSetup,
+    readPacked,
+    searchSavedAs,
+    setSearchSavedAs,
+} from "./library"
 import { problems } from "./limits"
-import { Card, raw, rawList, sceneOf, state } from "./model"
+import { Card, raw, readName, sceneOf, state } from "./model"
 import { SearchThread, startThread } from "./native"
 import {
     building,
@@ -38,32 +44,34 @@ import {
     want,
 } from "./prepared"
 import { queryOf } from "./query"
+import {
+    Finds,
+    MOST_FOUND,
+    SeedRange,
+    readFinds,
+    readRange,
+    shareOf,
+} from "./seeds"
+import { read, write } from "./storage"
 
-export const ALL_SEEDS = MAX_SEED + 1
-/** It stops after so many finds: more of them would only be a sign that the
- *  cards ask for too little. */
+const ALL_SEEDS = MAX_SEED + 1
+/** It stops after so many finds, if wanted: more of them are often only a sign
+ *  that the cards ask for too little. */
 export const ENOUGH = 500
+
 /** How long one thread works on an order, milliseconds. */
 const ORDER_TIME = 120
 const STORAGE_KEY = "dsp-seed-finder-search"
+const RANGE_KEY = "dsp-seed-finder-range"
+const STOPS_KEY = "dsp-seed-finder-stops"
 const THREADS_KEY = "dsp-seed-finder-threads"
 
-const read = (key: string): unknown => {
-    try {
-        return JSON.parse(localStorage.getItem(key) ?? "null")
-    } catch {
-        return null
-    }
-}
-function write(key: string, value: unknown) {
-    try {
-        localStorage.setItem(key, JSON.stringify(value))
-    } catch {
-        // It works, only nothing is remembered.
-    }
-}
-
 // ---------- what to look for ----------
+
+/** Seeds to look through, as they were typed: the first one can be higher than
+ *  the last one, and what is not a seed is NaN. */
+const [range, setRangeOnly] = createSignal(readRange(read(RANGE_KEY)))
+export { range }
 
 export const isImpossible = (c: Card) => {
     const scene = sceneOf(c, true)
@@ -81,7 +89,9 @@ const { query, key, blocked } = createRoot(() => {
                 ? ("empty" as const)
                 : state.cards.some(isImpossible)
                   ? ("impossible" as const)
-                  : null,
+                  : range().first <= range().last
+                    ? null
+                    : ("range" as const),
         ),
     }
 })
@@ -121,41 +131,38 @@ const gain = () => power().gain ?? 1 + (power().threads - 1) * 0.4
 
 // ---------- the search ----------
 
-export interface Run {
+export interface Run extends Omit<Finds, "found"> {
     query: Query
     key: string
-    /** All seeds before this one have been checked. */
-    next: number
-}
-/** A system that was found for a card. */
-export interface FoundStar {
-    index: number
-    name: string
-    kind: StarKind
-    distance: number
-    position: Position
+    /** The cards of this search; null = not known. */
+    setup: PackedSetup | null
 }
 
-function readRun(): { run: Run | null; found: number[]; limit: number } {
+const [stops, setStopsOnly] = createSignal(read(STOPS_KEY) !== false)
+/** Does it stop after every `ENOUGH` finds? */
+export { stops }
+const limitFor = (found: number) =>
+    stops()
+        ? Math.min(MOST_FOUND, Math.ceil(Math.max(1, found) / ENOUGH) * ENOUGH)
+        : MOST_FOUND
+
+function readRun(): { run: Run | null; found: number[] } {
     const from = raw(read(STORAGE_KEY))
     const q = raw(from.query)
-    const next = from.next
-    const found = rawList(from.found, 100 * ENOUGH).filter(
-        (n): n is number => Number.isInteger(n) && (n as number) <= MAX_SEED,
-    )
-    if (
-        from.version !== 1 ||
-        !Array.isArray(q.cards) ||
-        !q.game ||
-        !Number.isInteger(next) ||
-        (next as number) > ALL_SEEDS
-    )
-        return { run: null, found: [], limit: ENOUGH }
-    const saved = q as unknown as Query
+    const finds = readFinds(from, MOST_FOUND)
+    if (from.version !== 1 || !Array.isArray(q.cards) || !q.game || !finds)
+        return { run: null, found: [] }
+    const query = q as unknown as Query
+    const { found, ...rest } = finds
+    setSearchSavedAs(readName(from.savedAs))
     return {
-        run: { query: saved, key: JSON.stringify(saved), next: next as number },
+        run: {
+            ...rest,
+            query,
+            key: JSON.stringify(query),
+            setup: readPacked(from.setup),
+        },
         found,
-        limit: Math.max(ENOUGH, Math.ceil(found.length / ENOUGH) * ENOUGH),
     }
 }
 const old = readRun()
@@ -176,26 +183,79 @@ interface Pace {
 const [pace, setPace] = createSignal<Pace | null>(null)
 export { run, found, searching, broken, waiting }
 export const speed = () => (waiting() ? 0 : (pace()?.rate ?? 0))
-let limit = old.limit
+/** With so many finds it stops. */
+const [limit, setLimit] = createSignal(limitFor(old.found.length))
 
 /** Can the search use the file with this seed? */
 const isPrepared = (game: GameDesc, seed: number) =>
     isPreparedFor(game) && !!ready()[Math.floor(seed / BLOCK)]
 
-/** The finds belong to the cards as they are now. */
-export const upToDate = () => run()?.key === key()
-export const finished = () => (run()?.next ?? 0) >= ALL_SEEDS
-export const isFull = () => found().length >= limit
-
-const save = () => {
+/** The finds belong to the cards and the range as they are now. The end of the
+ *  range can still move: what was checked stays checked. */
+export function upToDate() {
     const r = run()
-    if (r)
-        write(STORAGE_KEY, {
-            version: 1,
-            query: r.query,
-            next: r.next,
-            found: found(),
-        })
+    const { first, last } = range()
+    return r?.key === key() && r.first === first && r.next <= last + 1
+}
+/** The last seed of the search, or the one where it would end now. */
+const lastSeed = () => (upToDate() ? range() : run()!).last
+/** The range that the finds are from. */
+export const runRange = (): SeedRange => ({
+    first: run()!.first,
+    last: lastSeed(),
+})
+export const isBegun = () => !!run() && run()!.next > run()!.first
+export const finished = () => !!run() && run()!.next > lastSeed()
+export const isFull = () => found().length >= limit()
+/** Nothing more can be found or kept. */
+export const isOver = () => finished() || found().length >= MOST_FOUND
+export function setStops(on: boolean) {
+    setStopsOnly(on)
+    write(STOPS_KEY, on)
+    // It has just stopped here, or it is to go on.
+    const more = searching() && found().length % ENOUGH === 0 ? 1 : 0
+    setLimit(limitFor(found().length + more))
+}
+/** Percent of the range that has been checked. */
+export const share = () =>
+    run() ? shareOf({ ...run()!, last: lastSeed() }) : 0
+
+function save() {
+    const r = run()
+    if (!r) return write(STORAGE_KEY, null)
+    const { key: _, ...rest } = r
+    write(STORAGE_KEY, {
+        version: 1,
+        ...rest,
+        found: found(),
+        savedAs: searchSavedAs(),
+    })
+}
+/** After another name, too. */
+createRoot(() => createEffect(on(searchSavedAs, save, { defer: true })))
+
+export function setRange(next: SeedRange) {
+    const goesOn = searching()
+    pause()
+    setRangeOnly(next)
+    write(RANGE_KEY, next)
+    if (goesOn && upToDate()) search()
+}
+/** Shows other finds instead of those that are here. */
+export function putRun(p: {
+    run: Run | null
+    found: number[]
+    range: SeedRange
+}) {
+    pause()
+    setLimit(limitFor(p.found.length))
+    batch(() => {
+        setRun(p.run)
+        setFound(p.found)
+        setSystems(reconcile({}))
+        setRange(p.range)
+    })
+    save()
 }
 
 let stop = () => {}
@@ -214,15 +274,22 @@ export function search(fromStart = false) {
         return
     }
     if (fromStart || !upToDate()) {
-        limit = ENOUGH
         batch(() => {
-            setRun({ query: query(), key: key(), next: 0 })
+            setLimit(limitFor(0))
+            setRun({
+                ...range(),
+                next: range().first,
+                query: query(),
+                key: key(),
+                setup: packSetup(state),
+            })
             setFound([])
             setSystems(reconcile({}))
+            setSearchSavedAs("")
         })
-    }
-    if (finished()) return
-    if (isFull()) limit = found().length + ENOUGH
+    } else setRun({ ...run()!, last: range().last })
+    if (isOver()) return
+    if (isFull()) setLimit(limitFor(found().length + 1))
     work(run()!)
 }
 
@@ -232,7 +299,7 @@ function work(r: Run) {
     /** All seeds before this one have been checked. */
     let next = r.next
     /** What nobody has got yet. */
-    const left = [{ first: next, end: ALL_SEEDS }]
+    const left = [{ first: next, end: r.last + 1 }]
     /** Threads that wait for a file. */
     const idle = new Set<() => void>()
     let finds: number[] = []
@@ -293,7 +360,10 @@ function work(r: Run) {
         // Answers do not come in the order in which the seeds were given out.
         for (let b = answers.get(next); b; b = answers.get(next)) {
             answers.delete(next)
-            const room = limit - found().length - finds.length
+            const count = found().length + finds.length
+            // It was told to stop again only after they had been found.
+            if (count >= limit()) setLimit(limitFor(count + 1))
+            const room = limit() - count
             if (b.seeds.length >= room) {
                 finds.push(...b.seeds.slice(0, room))
                 next = b.seeds[room - 1]! + 1
@@ -308,7 +378,7 @@ function work(r: Run) {
             marks = []
         }
         if (now - (marks.at(-1)?.[0] ?? 0) > 100) marks.push([now, next])
-        if (next >= ALL_SEEDS) return end()
+        if (next > r.last) return end()
         // The first find is shown at once.
         if (now - shown > (found().length ? 250 : finds.length ? 0 : 250))
             show(now)
@@ -407,33 +477,56 @@ const order = (w: SearchThread, what: SearchOrder) => w.postMessage(what)
 
 /** For each found seed and each card the systems that it was found for. */
 const [systems, setSystems] = createStore<
-    Record<number, FoundStar[][] | undefined>
+    Record<number, MapStar[][] | undefined>
 >({})
 export { systems }
 const ask = makeAsker()
-const asked = new Set<string>()
+interface Job {
+    id: string
+    work: () => Promise<void>
+    done: () => void
+}
+/** What the worker has not got yet; what is looked at comes first. */
+const jobs: Job[] = []
+const asked = new Map<string, Promise<void>>()
+let working = 0
+function goOn() {
+    // One more waits in the worker, so that it never has to.
+    while (working < 2 && jobs.length) {
+        const { id, work, done } = jobs.shift()!
+        working++
+        void work().finally(() => {
+            working--
+            asked.delete(id)
+            done()
+            goOn()
+        })
+    }
+}
 
-export async function loadSystems(seed: number) {
+/** `soon` = somebody is looking at it. */
+export async function loadSystems(seed: number, soon = false) {
     const r = run()
     if (!r || systems[seed]) return
     const id = `${seed} ${r.key}`
-    if (asked.has(id)) return
-    asked.add(id)
+    if (!asked.has(id)) {
+        const work = () => askSystems(seed, r)
+        asked.set(id, new Promise((done) => jobs.push({ id, work, done })))
+    }
+    const i = soon ? jobs.findIndex((j) => j.id === id) : -1
+    if (i > 0) jobs.unshift(...jobs.splice(i, 1))
+    goOn()
+    await asked.get(id)
+}
+async function askSystems(seed: number, r: Run) {
+    const isHere = () => run()?.key === r.key
+    if (!isHere() || systems[seed]) return
     const stars = await ask<Star[][]>({ type: "systems", seed, query: r.query })
-    asked.delete(id)
-    if (!stars || run()?.key !== r.key) return
-    setSystems(
-        seed,
-        stars.map((some) =>
-            some.map((s) => ({
-                index: s.index,
-                name: s.name,
-                kind: starKind(s),
-                distance: Math.hypot(...s.position),
-                position: s.position,
-            })),
-        ),
-    )
+    if (stars && isHere())
+        setSystems(
+            seed,
+            stars.map((some) => some.map(readStar)),
+        )
 }
 
 // ---------- how rare it is ----------
@@ -560,7 +653,7 @@ export interface Odds {
     one: number | null
     /** So many seeds have been tried. */
     tried: number
-    /** Seconds for all seeds that are left; null = not known yet. */
+    /** Seconds for the seeds that are left; null = not known yet. */
     seconds: number | null
 }
 /** null = not known yet. */
@@ -568,10 +661,10 @@ export function odds(): Odds | null {
     const s = sample()?.key === key() ? sample() : null
     const r = upToDate() ? run() : null
     // What the search has already seen says more than a few random seeds.
-    const tried = (s?.seeds ?? 0) + (r?.next ?? 0)
+    const tried = (s?.seeds ?? 0) + (r ? r.next - r.first : 0)
     const hits = (s?.hits ?? 0) + (r ? found().length : 0)
     if (!tried) return null
-    const seconds = timeFrom(r?.next ?? 0)
+    const seconds = timeFrom(r?.next ?? range().first)
     const one = hits ? tried / hits : null
     return { one, tried: Math.min(tried, ALL_SEEDS), seconds }
 }
@@ -594,12 +687,13 @@ function isWorthWaiting() {
     return !!usual && usual < buildingRate() * (isRunning ? 2 : 1)
 }
 
-/** Seconds for all seeds from this one on. */
+/** Seconds for the seeds of the range from this one on. */
 function timeFrom(next: number): number | null {
     const game = query().game
     const left = { usual: 0, prepared: 0 }
-    for (let first = next; first < ALL_SEEDS; ) {
-        const end = (Math.floor(first / BLOCK) + 1) * BLOCK
+    const last = range().last
+    for (let first = next; first <= last; ) {
+        const end = Math.min((Math.floor(first / BLOCK) + 1) * BLOCK, last + 1)
         left[isPrepared(game, first) ? "prepared" : "usual"] += end - first
         first = end
     }
