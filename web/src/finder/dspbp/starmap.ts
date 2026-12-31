@@ -332,6 +332,8 @@ const MOST_NAMES = 18
 /** Radius of the view, light years: closest, and after leaving a system. */
 const CLOSEST = 2.6
 const AFTER_LEAVING = 3.2
+/** Circles around the start, light years. */
+const RINGS = [6, 12, 18, 24, 30]
 /** Pushing this much further at the end of the zoom goes in or out. */
 const PUSH = Math.log(1.35)
 const WHEEL = 0.002
@@ -637,7 +639,7 @@ export function createStarMap(box: HTMLElement, events: MapEvents) {
         system = null
         svg.replaceChildren()
         const ringGroup = shape("g", "rings", svg)
-        rings = [6, 12].map((r) => ({
+        rings = RINGS.map((r) => ({
             r,
             el: shape("circle", "ring", ringGroup),
             text: shape("text", "ring-t", ringGroup),
@@ -1265,7 +1267,7 @@ export function createStarMap(box: HTMLElement, events: MapEvents) {
     // ----- hands -----
 
     let ringTimer = 0
-    /** The circles of 6 and 12 light years show only while it moves. */
+    /** The circles of distance show only while it moves. */
     function flashRings(ms = 1600) {
         box.classList.add("rings")
         clearTimeout(ringTimer)

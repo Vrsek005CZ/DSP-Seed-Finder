@@ -17,6 +17,7 @@
     --hot: #e8875f;
     --home: #ffd76a;
     --warn: #f0a596;
+    --no: #f25548;
     --font: "Segoe UI", system-ui, sans-serif;
     --font-num: "DIN Alternate", "Bahnschrift", "Segoe UI", sans-serif;
     --pad: 24px;
@@ -2037,6 +2038,30 @@ svg {
     font-size: 15px;
     line-height: 18px;
     color: var(--ink);
+}
+/* A resource that the system does not have. */
+.gx-has .no i {
+    position: relative;
+    display: flex;
+    flex: none;
+}
+.gx-has .no img {
+    opacity: 0.6;
+}
+.gx-has .no svg {
+    position: absolute;
+    inset: 0;
+    fill: none;
+    stroke: var(--no);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+}
+.gx-has .no :is(span, b) {
+    color: var(--ink3);
+}
+.gx-has .no b {
+    font-size: 13px;
+    font-weight: 400;
 }
 .gx-planets {
     padding: 0 12px 24px;

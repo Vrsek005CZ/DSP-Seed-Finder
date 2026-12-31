@@ -333,6 +333,13 @@ function work(r: Run) {
         if (range.first === range.end) left.shift()
         return { first, count, prepared }
     }
+    /** Do all threads wait? Then no answer will come that would show the last
+     *  finds. */
+    function rest() {
+        const all = idle.size === crew.length
+        if (all && !waiting()) show()
+        setWaiting(all)
+    }
     function start() {
         const w = startThread()
         const size = { usual: 50, prepared: 2000 }
@@ -364,7 +371,7 @@ function work(r: Run) {
             }
             if (!searching()) return
             give()
-            setWaiting(idle.size === crew.length)
+            rest()
         }
         w.onerror = () => end(true)
         crew.push(w)
@@ -381,7 +388,7 @@ function work(r: Run) {
             const all = [...idle]
             idle.clear()
             for (const give of all) give()
-            setWaiting(idle.size === crew.length)
+            rest()
         }
         createEffect(on([ready, building], wake, { defer: true }))
         // The folder may be chosen only now.
@@ -391,7 +398,7 @@ function work(r: Run) {
         createEffect(on(folder, tell, { defer: true }))
     })
     for (let i = 0; i < threads(); i++) start()
-    setWaiting(idle.size === crew.length)
+    rest()
 }
 const order = (w: SearchThread, what: SearchOrder) => w.postMessage(what)
 

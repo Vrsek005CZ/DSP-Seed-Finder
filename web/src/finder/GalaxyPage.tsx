@@ -35,7 +35,7 @@ import {
     setSeed,
     star,
 } from "./galaxy"
-import { STARS, resourceInfo } from "./game"
+import { RESOURCES, STARS, resourceInfo } from "./game"
 import { language, t } from "./lang"
 import { page } from "./library"
 import { INFINITE, formatAmount, setState, state } from "./model"
@@ -61,6 +61,9 @@ function amountText([key, n]: Amount) {
         ? t().galaxy.veins(n)
         : formatAmount(n, unit)
 }
+/** What the whole system does not have. */
+const missing = (s: MapStar) =>
+    RESOURCES.filter((r) => !s.has.some(([key]) => key === r.key))
 const amountTip = (a: Amount) => `${t().resources[a[0]]}: ${amountText(a)}`
 
 // ---------- the map ----------
@@ -312,23 +315,35 @@ export const GalaxyPage: Component = () => {
 const SystemPreview: Component<{ star: MapStar; width: number }> = (props) => {
     const STAR = 21
     const [PLANET, GIANT, MOON] = [11, 17, 8]
-    const [ICON, ROW] = [16, 18]
+    /** Icons side by side under a planet, their size and from one to the next.
+     *  As many as possible, but planets must not run into each other. */
+    const ICONS = [
+        [4, 16, 20],
+        [3, 16, 20],
+        [2, 16, 20],
+        [2, 13, 15],
+    ] as const
+    /** Between the icons of two planets. */
+    const GAP = 14
     const Y = 66
     const radius = (p: MapPlanet) => (p.giant ? GIANT : PLANET)
     const layout = createMemo(() => {
         const near = (a: MapPlanet, b: MapPlanet) => a.orbit - b.orbit
         const { planets } = props.star
         const roots = planets.filter((p) => p.around === null).sort(near)
-        const first = STAR * 2 + 46
-        const step = Math.min(
-            84,
-            (props.width - first - 30) / Math.max(1, roots.length - 1),
-        )
-        const across = Math.max(2, Math.min(4, Math.floor((step + 1) / ROW)))
+        const fits = ICONS.map(([across, icon, pitch]) => {
+            const wide = (across - 1) * pitch + icon
+            const first = STAR * 2 + 18 + wide / 2
+            const room = props.width - first - wide / 2 - 2
+            const step = Math.min(96, room / Math.max(1, roots.length - 1))
+            return { across, icon, pitch, first, step, gap: step - wide }
+        })
+        const fit = fits.find((f) => f.gap >= GAP) ?? fits.at(-1)!
+        const { across, pitch, first, step } = fit
         let height = 0
         const list = roots.map((p, i) => {
             const iconsAt = (y: number, of: MapPlanet) => {
-                const end = y + Math.ceil(of.has.length / across) * ROW
+                const end = y + Math.ceil(of.has.length / across) * pitch
                 height = Math.max(height, end)
                 return end
             }
@@ -344,7 +359,7 @@ const SystemPreview: Component<{ star: MapStar; width: number }> = (props) => {
                 })
             return { p, x: first + i * step, moons }
         })
-        return { list, across, height: Y + height + 6 }
+        return { list, ...fit, height: Y + height + 6 }
     })
     const arc = (x: number) => {
         const R = x - STAR - 6
@@ -356,19 +371,19 @@ const SystemPreview: Component<{ star: MapStar; width: number }> = (props) => {
         <For each={p.of.has}>
             {(a, i) => {
                 const place = () => {
-                    const n = layout().across
+                    const { across: n, icon, pitch } = layout()
                     const row = Math.floor(i() / n)
                     const inRow = Math.min(n, p.of.has.length - row * n)
                     return {
-                        x: ((i() % n) - inRow / 2) * ROW + 1,
-                        y: p.y + row * ROW,
+                        x: ((i() % n) - inRow / 2) * pitch + (pitch - icon) / 2,
+                        y: p.y + row * pitch,
                     }
                 }
                 return (
                     <image
                         href={resourceInfo(a[0]).icon}
-                        width={ICON}
-                        height={ICON}
+                        width={layout().icon}
+                        height={layout().icon}
                         x={place().x}
                         y={place().y}
                         data-tip={amountTip(a)}
@@ -583,6 +598,25 @@ export const StarPanel: Component = () => {
                                         <span>
                                             <b class="num">{amountText(a)}</b>
                                             {t().resources[a[0]]}
+                                        </span>
+                                    </li>
+                                )}
+                            </For>
+                            <For each={missing(s)}>
+                                {(r) => (
+                                    <li class="no">
+                                        <i>
+                                            <img src={r.icon} alt="" />
+                                            <svg
+                                                viewBox="0 0 24 24"
+                                                aria-hidden="true"
+                                            >
+                                                <path d="M4 4L20 20M20 4L4 20" />
+                                            </svg>
+                                        </i>
+                                        <span>
+                                            <b>{t().galaxy.none}</b>
+                                            {t().resources[r.key]}
                                         </span>
                                     </li>
                                 )}

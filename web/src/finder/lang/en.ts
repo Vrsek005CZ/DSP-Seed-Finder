@@ -614,6 +614,8 @@ export const en = {
         enter: "Open the system",
         leave: "Back to the galaxy",
         resources: "In the whole system",
+        /** Instead of the amount of a resource that the system does not have. */
+        none: "none",
         planets: "Planets",
         /** `numeral` is the one from the name in the game. */
         planet: (numeral: string, kind: KindId) => `${numeral} ${kinds[kind]}`,
