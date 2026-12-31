@@ -32,11 +32,15 @@ const babelConfig: NonNullable<Options["babel"]> = {
     },
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
     root: path.resolve(process.cwd(), "web"),
-    base: "/DSP-Seed-Finder/",
+    // The program for Windows has the page inside, see build.rs.
+    base: mode === "program" ? "./" : "/DSP-Seed-Finder/",
     build: {
-        outDir: path.resolve(process.cwd(), "dist"),
+        outDir: path.resolve(
+            process.cwd(),
+            mode === "program" ? "target/page" : "dist",
+        ),
         emptyOutDir: true,
     },
     worker: {
@@ -98,4 +102,4 @@ export default defineConfig({
             },
         ],
     },
-})
+}))

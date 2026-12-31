@@ -1,6 +1,8 @@
 use crate::data::vector2::Vector2;
 
-use super::enums::{PlanetType, ThemeDistribute, VeinType};
+use super::enums::{PlanetType, SpectrType, StarType, ThemeDistribute, VeinType};
+use super::mathf;
+use super::star::Star;
 use once_cell::sync::Lazy;
 use serde::Serialize;
 
@@ -62,6 +64,111 @@ pub const DEFAULT_THEME_PROTO: &'static ThemeProto = &ThemeProto {
 impl Default for ThemeProto {
     fn default() -> Self {
         DEFAULT_THEME_PROTO.clone()
+    }
+}
+
+/// Themes of one type of planets, in the order of their ids.
+pub fn themes_of(planet_type: PlanetType) -> &'static [&'static ThemeProto] {
+    static BY_TYPE: Lazy<[Vec<&'static ThemeProto>; 6]> = Lazy::new(|| {
+        std::array::from_fn(|i| {
+            THEME_PROTOS
+                .iter()
+                .filter(|theme| theme.planet_type as usize == i)
+                .collect()
+        })
+    });
+    &BY_TYPE[planet_type as usize]
+}
+
+/// Number of vein types; 0 is none.
+pub const VEIN_TYPES: usize = VeinType::Max as usize;
+
+/// How much the star helps rare veins to occur.
+#[derive(Debug, Clone, Copy)]
+pub enum RareStar {
+    Other,
+    MOrGiant,
+    G,
+    F,
+    B,
+    O,
+    WhiteDwarf,
+    NeutronStar,
+    BlackHole,
+}
+const RARE_STARS: [f32; 9] = [1.0, 2.5, 0.7, 0.6, 0.4, 1.6, 3.5, 4.5, 5.0];
+impl RareStar {
+    pub fn of(star: &Star) -> Self {
+        match star.star_type {
+            StarType::GiantStar => Self::MOrGiant,
+            StarType::WhiteDwarf => Self::WhiteDwarf,
+            StarType::NeutronStar => Self::NeutronStar,
+            StarType::BlackHole => Self::BlackHole,
+            StarType::MainSeqStar => match star.get_spectr() {
+                SpectrType::M => Self::MOrGiant,
+                SpectrType::G => Self::G,
+                SpectrType::F => Self::F,
+                SpectrType::B => Self::B,
+                SpectrType::O => Self::O,
+                _ => Self::Other,
+            },
+        }
+    }
+}
+
+/// A rare vein of a theme; arrays are indexed by `RareStar`.
+#[derive(Debug)]
+pub struct RareVein {
+    pub vein: usize,
+    /// Around the first star.
+    pub birth_chance: [f32; RARE_STARS.len()],
+    pub chance: [f32; RARE_STARS.len()],
+    /// Of one more group.
+    pub next_chance: f32,
+    /// Both the count and the opacity.
+    pub count: [f32; RARE_STARS.len()],
+}
+
+/// Veins of a theme indexed by their types.
+#[derive(Debug)]
+pub struct ThemeVeins {
+    pub spots: [i32; VEIN_TYPES],
+    pub counts: [f32; VEIN_TYPES],
+    pub opacities: [f32; VEIN_TYPES],
+    pub rare: Vec<RareVein>,
+}
+impl ThemeVeins {
+    fn new(theme: &ThemeProto) -> Self {
+        fn by_type<T: Copy + Default>(list: &[T]) -> [T; VEIN_TYPES] {
+            std::array::from_fn(|i| match i {
+                0 => T::default(),
+                _ => list.get(i - 1).copied().unwrap_or_default(),
+            })
+        }
+        let adjust = |chance: f32| RARE_STARS.map(|star| 1.0 - mathf::pow(1.0 - chance, star));
+        Self {
+            spots: by_type(&theme.vein_spot),
+            counts: by_type(&theme.vein_count),
+            opacities: by_type(&theme.vein_opacity),
+            rare: theme
+                .rare_veins
+                .iter()
+                .zip(theme.rare_settings.chunks_exact(4))
+                .map(|(vein, settings)| RareVein {
+                    vein: *vein as usize,
+                    birth_chance: adjust(settings[0]),
+                    chance: adjust(settings[1]),
+                    next_chance: settings[2],
+                    count: adjust(settings[3]),
+                })
+                .collect(),
+        }
+    }
+    pub fn of(theme: &ThemeProto) -> &'static Self {
+        static ALL: Lazy<Vec<ThemeVeins>> =
+            Lazy::new(|| THEME_PROTOS.iter().map(ThemeVeins::new).collect());
+        // Ids go from 1 up.
+        &ALL[theme.id as usize - 1]
     }
 }
 

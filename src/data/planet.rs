@@ -3,12 +3,13 @@ use crate::data::game_desc::GameDesc;
 use crate::data::planet_raw_data::PlanetRawData;
 use crate::data::vector_f2::VectorF2;
 
-use super::enums::{PlanetType, SpectrType, StarType, ThemeDistribute, VeinType};
+use super::enums::{PlanetType, StarType, ThemeDistribute, VeinType};
+use super::mathf;
 use super::pose::Pose;
 use super::quaternion::Quaternion;
-use super::random::DspRandom;
+use super::random::{as_seed, DspRandom};
 use super::star::Star;
-use super::theme_proto::{ThemeProto, THEME_PROTOS};
+use super::theme_proto::{themes_of, RareStar, ThemeProto, ThemeVeins, VEIN_TYPES};
 use super::vector_f3::VectorF3;
 use super::vein::{ActualVein, EstimatedVein};
 use serde::ser::{Serialize, SerializeStruct, Serializer};
@@ -22,10 +23,47 @@ struct VeinParams {
     is_birth_planet: bool,
     birth_seed: i32,
     rand2_seed: i32,
-    vein_spots: Vec<i32>,
-    vein_counts: Vec<f32>,
-    vein_opacities: Vec<f32>,
+    vein_spots: [i32; VEIN_TYPES],
+    vein_counts: [f32; VEIN_TYPES],
+    vein_opacities: [f32; VEIN_TYPES],
     resource_coef: f32,
+}
+
+/// The most that there can be of a vein type; limits of planets can be added up.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct VeinLimit {
+    /// Never exceeded.
+    most: f64,
+    /// The average for the largest number of veins, and its variance.
+    mean: f64,
+    variance: f64,
+}
+impl VeinLimit {
+    /// Amounts of single veins are random, so a sum of many of them never gets
+    /// far from the average. They are distributed evenly, and for sums of such
+    /// numbers the chance of more than `n` deviations is below exp(-n * n / 2):
+    /// here less than one in 10^15.
+    pub fn amount(&self) -> f64 {
+        self.most.min(self.mean + 8.5 * self.variance.sqrt())
+    }
+}
+impl std::ops::AddAssign for VeinLimit {
+    fn add_assign(&mut self, other: Self) {
+        self.most += other.most;
+        self.mean += other.mean;
+        self.variance += other.variance;
+    }
+}
+
+/// Amounts in single veins are `base ± spread` before they are multiplied.
+fn vein_amounts(opacity: f32, resource_coef: f32) -> (i32, i32) {
+    let base = ((opacity * 100000.0 * resource_coef).round_ties_even() as i32).max(20);
+    let spread = if base < 16000 {
+        ((base as f32) * (15.0 / 16.0)) as i32
+    } else {
+        15000
+    };
+    (base, spread)
 }
 
 #[derive(Debug)]
@@ -86,29 +124,16 @@ impl<'a> Planet<'a> {
         info_seed: i32,
         gen_seed: i32,
     ) -> Self {
-        let mut rand = DspRandom::new(info_seed);
-
-        let orbit_radius_rand1 = rand.next_f64();
-        let orbit_radius_rand2 = rand.next_f64();
+        // In the order in which the game draws them.
+        let [orbit_radius_rand1, orbit_radius_rand2, orbit_inclination_factor, orbit_longitude, orbit_phase, obliquity_rand1, obliquity_rand2, rotation_rand1, rotation_rand2, rotation_phase, habitable_factor, type_factor, theme_rand1, rotation_param, theme_rand2, theme_rand3, theme_rand4, theme_seed] =
+            DspRandom::first(info_seed);
         let orbit_radius_factor = orbit_radius_rand1 * (orbit_radius_rand2 - 0.5) * 0.5;
-        let orbit_inclination_factor = rand.next_f64();
-        let orbit_longitude = (rand.next_f64() * 360.0) as f32;
-        let orbit_phase = (rand.next_f64() * 360.0) as f32;
-        let obliquity_rand1 = rand.next_f64();
-        let obliquity_rand2 = rand.next_f64();
+        let orbit_longitude = (orbit_longitude * 360.0) as f32;
+        let orbit_phase = (orbit_phase * 360.0) as f32;
         let obliquity_scale = obliquity_rand1 * (obliquity_rand2 - 0.5);
-        let rotation_rand1 = rand.next_f64();
-        let rotation_rand2 = rand.next_f64();
         let rotation_scale = rotation_rand1 * rotation_rand2 * 1000.0 + 400.0;
-        let rotation_phase = (rand.next_f64() * 360.0) as f32;
-        let habitable_factor = rand.next_f64();
-        let type_factor = rand.next_f64();
-        let theme_rand1 = rand.next_f64();
-        let rotation_param = rand.next_f64();
-        let theme_rand2 = rand.next_f64();
-        let theme_rand3 = rand.next_f64();
-        let theme_rand4 = rand.next_f64();
-        let theme_seed = rand.next_seed();
+        let rotation_phase = (rotation_phase * 360.0) as f32;
+        let theme_seed = as_seed(theme_seed);
 
         let (radius, scale) = if gas_giant {
             (80.0, 10.0)
@@ -182,10 +207,10 @@ impl<'a> Planet<'a> {
 
     pub fn get_orbital_radius(&self) -> f32 {
         *self.orbital_radius.get_or_init(|| {
-            let a = 1.2_f32.powf(self.orbit_radius_factor as f32);
+            let a = mathf::pow(1.2, self.orbit_radius_factor as f32);
             if let Some(orbit_planet) = self.orbit_around.borrow().as_deref() {
                 (((1600.0 * (self.orbit_index as f64) + 200.0)
-                    * (self.star.get_orbit_scaler().powf(0.3) as f64)
+                    * (mathf::pow(self.star.get_orbit_scaler(), 0.3) as f64)
                     * ((a + (1.0 - a) * 0.5) as f64)
                     + (orbit_planet.real_radius() as f64))
                     / 40000.0) as f32
@@ -228,7 +253,7 @@ impl<'a> Planet<'a> {
         } else {
             let habitable_radius = self.star.get_habitable_radius();
             let distance_log_factor = if habitable_radius > 0.0 {
-                (self.get_sun_distance() / habitable_radius).ln().abs()
+                mathf::log(self.get_sun_distance() / habitable_radius).abs()
             } else {
                 1000.0
             };
@@ -248,11 +273,12 @@ impl<'a> Planet<'a> {
 
     fn get_luminosity(&self) -> f32 {
         let mut luminosity =
-            (self.star.get_light_balance_radius() / (self.get_sun_distance() + 0.01)).powf(0.6);
+            self.star.get_light_balance_radius() / (self.get_sun_distance() + 0.01);
+        luminosity = mathf::pow(luminosity, 0.6);
         if luminosity > 1.0 {
-            luminosity = luminosity.ln() + 1.0;
-            luminosity = luminosity.ln() + 1.0;
-            luminosity = luminosity.ln() + 1.0;
+            luminosity = mathf::log(luminosity) + 1.0;
+            luminosity = mathf::log(luminosity) + 1.0;
+            luminosity = mathf::log(luminosity) + 1.0;
         }
         (luminosity * 100.0).round_ties_even() / 100.0
     }
@@ -287,12 +313,15 @@ impl<'a> Planet<'a> {
                 let remaining_ratio = (remaining_habitable_slots / remaining_stars_f64) as f32;
                 let allocation_probability =
                     (remaining_ratio + (0.35 - remaining_ratio) * 0.5).clamp(0.08, 0.8);
-                let habitable_bias_threshold = (self.get_habitable_bias() / allocation_probability)
-                    .clamp(0.0, 1.1)
-                    .powf(allocation_probability * 10.0);
-                if self.habitable_factor > (habitable_bias_threshold as f64) {
-                    self.increment_habitable_count();
-                    return PlanetType::Ocean;
+                let relative_bias = self.get_habitable_bias() / allocation_probability;
+                // The threshold for the others is 1 or more, which nobody exceeds.
+                if relative_bias < 1.0 {
+                    let habitable_bias_threshold =
+                        mathf::pow(relative_bias.max(0.0), allocation_probability * 10.0);
+                    if self.habitable_factor > (habitable_bias_threshold as f64) {
+                        self.increment_habitable_count();
+                        return PlanetType::Ocean;
+                    }
                 }
             }
             if f2 < 5.0 / 6.0 {
@@ -315,8 +344,9 @@ impl<'a> Planet<'a> {
         }
     }
 
+    /// See `get_rotation_period`: it is the orbital period in this case only.
     pub fn is_tidal_locked(&self) -> bool {
-        self.get_rotation_period() == self.get_orbital_period()
+        self.rotation_param > 0.96 && self.get_eligible_for_resonance()
     }
 
     fn get_orbit_inclination(&self) -> f32 {
@@ -422,7 +452,7 @@ impl<'a> Planet<'a> {
                 * (if self.has_orbit_around() {
                     1.0
                 } else {
-                    self.get_orbital_radius().powf(0.25) as f64
+                    mathf::pow(self.get_orbital_radius(), 0.25) as f64
                 });
             rotation_period = 1.0 / (1.0 / self.get_sun_orbital_period() + 1.0 / rotation_period);
             if self.rotation_param > 0.85 && self.rotation_param <= 0.9 {
@@ -434,60 +464,50 @@ impl<'a> Planet<'a> {
 
     pub fn get_theme(&self) -> &'static ThemeProto {
         self.theme.get_or_init(|| {
-            let mut potential_themes: Vec<&'static ThemeProto> = Vec::new();
-            let mut used_theme_ids = self.star.used_theme_ids.borrow_mut();
-            let unused_themes: Vec<&'static ThemeProto> = THEME_PROTOS
-                .iter()
-                .filter(|&theme| !used_theme_ids.contains(&theme.id))
-                .collect();
+            let is_birth_star = self.star.is_birth();
             let planet_type = self.get_climate();
             let temperature_bias = self.get_temperature_bias();
-            for theme in &unused_themes {
-                if self.star.is_birth() && planet_type == PlanetType::Ocean {
-                    if theme.distribute == ThemeDistribute::Birth {
-                        potential_themes.push(theme);
-                    }
-                } else {
-                    let temperature_matches = if theme.temperature.abs() < 0.5
-                        && theme.planet_type == PlanetType::Desert
-                    {
+            let suits = |theme: &ThemeProto| {
+                if is_birth_star && planet_type == PlanetType::Ocean {
+                    return theme.distribute == ThemeDistribute::Birth;
+                }
+                let temperature_matches =
+                    if theme.temperature.abs() < 0.5 && theme.planet_type == PlanetType::Desert {
                         (temperature_bias.abs() as f64) < (theme.temperature.abs() as f64) + 0.1
                     } else {
                         (theme.temperature as f64) * (temperature_bias as f64) >= -0.1
                     };
-                    if (theme.planet_type == planet_type) && temperature_matches {
-                        if self.star.is_birth() {
-                            if theme.distribute == ThemeDistribute::Default {
-                                potential_themes.push(theme);
-                            }
-                        } else if theme.distribute == ThemeDistribute::Default
-                            || theme.distribute == ThemeDistribute::Interstellar
-                        {
-                            potential_themes.push(theme);
-                        }
-                    }
-                }
-            }
-            if potential_themes.is_empty() {
-                for theme in &unused_themes {
-                    if theme.planet_type == PlanetType::Desert {
-                        potential_themes.push(theme);
-                    }
-                }
-            }
-            if potential_themes.is_empty() {
-                for theme in &*THEME_PROTOS {
-                    if theme.planet_type == PlanetType::Desert {
-                        potential_themes.push(theme);
-                    }
-                }
-            }
-            let theme_proto = potential_themes[((self.theme_rand1 * (potential_themes.len() as f64))
-                as usize)
-                % potential_themes.len()];
-            used_theme_ids.push(theme_proto.id);
-            theme_proto
+                temperature_matches
+                    && (theme.distribute == ThemeDistribute::Default
+                        || (theme.distribute == ThemeDistribute::Interstellar && !is_birth_star))
+            };
+            let used = self.star.used_themes.get();
+            let unused = |theme: &ThemeProto| used & (1 << theme.id) == 0;
+            let theme = self
+                .choose_theme(planet_type, |t| unused(t) && suits(t))
+                .or_else(|| self.choose_theme(PlanetType::Desert, unused))
+                .or_else(|| self.choose_theme(PlanetType::Desert, |_| true))
+                .unwrap();
+            self.star.used_themes.set(used | 1 << theme.id);
+            theme
         })
+    }
+    fn choose_theme(
+        &self,
+        planet_type: PlanetType,
+        is_possible: impl Fn(&ThemeProto) -> bool,
+    ) -> Option<&'static ThemeProto> {
+        let mut possible = [0; 32];
+        let mut count = 0;
+        let themes = themes_of(planet_type);
+        for (i, theme) in themes.iter().enumerate() {
+            if is_possible(theme) {
+                possible[count] = i;
+                count += 1;
+            }
+        }
+        (count > 0)
+            .then(|| themes[possible[((self.theme_rand1 * (count as f64)) as usize) % count]])
     }
 
     pub fn get_algo_id(&self) -> i32 {
@@ -537,7 +557,7 @@ impl<'a> Planet<'a> {
             let gas_coef = self.game_desc.gas_coef();
             let mut rand = DspRandom::new(self.theme_seed);
             let theme_proto = self.get_theme();
-            let coef = self.star.get_resource_coef().powf(0.3);
+            let coef = mathf::pow(self.star.get_resource_coef(), 0.3);
             for (item, speed) in theme_proto
                 .gas_items
                 .iter()
@@ -579,6 +599,12 @@ impl<'a> Planet<'a> {
     fn get_vein_params(&self) -> &VeinParams {
         self.vein_params.get_or_init(|| {
             let theme = self.get_theme();
+            let ThemeVeins {
+                spots: mut vein_spots,
+                counts: mut vein_counts,
+                opacities: mut vein_opacities,
+                rare,
+            } = ThemeVeins::of(theme);
             let mut rand1 = DspRandom::new(self.seed);
             rand1.next_f64();
             rand1.next_f64();
@@ -586,15 +612,6 @@ impl<'a> Planet<'a> {
             rand1.next_f64();
             let birth_seed = rand1.next_seed();
             let rand2_seed = rand1.next_seed();
-            let mut vein_spots: Vec<i32> = (0..15_i32)
-                .map(|i| *theme.vein_spot.get((i - 1) as usize).unwrap_or(&0))
-                .collect();
-            let mut vein_counts: Vec<f32> = (0..15_i32)
-                .map(|i| *theme.vein_count.get((i - 1) as usize).unwrap_or(&0.0))
-                .collect();
-            let mut vein_opacities: Vec<f32> = (0..15_i32)
-                .map(|i| *theme.vein_opacity.get((i - 1) as usize).unwrap_or(&0.0))
-                .collect();
 
             let mut random_vein_spots = |t: f64| {
                 for i in 0..11 {
@@ -605,16 +622,7 @@ impl<'a> Planet<'a> {
                 11
             };
 
-            let star_type_multiplier: f32 = match self.star.star_type {
-                StarType::MainSeqStar => match self.star.get_spectr() {
-                    SpectrType::M => 2.5,
-                    SpectrType::G => 0.7,
-                    SpectrType::F => 0.6,
-                    SpectrType::B => 0.4,
-                    SpectrType::O => 1.6,
-                    _ => 1.0,
-                },
-                StarType::GiantStar => 2.5,
+            match self.star.star_type {
                 StarType::WhiteDwarf => {
                     vein_spots[9] += 2 + random_vein_spots(0.45);
                     vein_counts[9] = 0.7;
@@ -625,40 +633,31 @@ impl<'a> Planet<'a> {
                     vein_spots[12] += 1 + random_vein_spots(0.5);
                     vein_counts[12] = 0.7;
                     vein_opacities[12] = 0.3;
-                    3.5
                 }
-                StarType::NeutronStar => {
+                StarType::NeutronStar | StarType::BlackHole => {
                     vein_spots[14] += 1 + random_vein_spots(0.65);
                     vein_counts[14] = 0.7;
                     vein_opacities[14] = 0.3;
-                    4.5
                 }
-                StarType::BlackHole => {
-                    vein_spots[14] += 1 + random_vein_spots(0.65);
-                    vein_counts[14] = 0.7;
-                    vein_opacities[14] = 0.3;
-                    5.0
-                }
-            };
+                _ => {}
+            }
 
-            for (index1, rare_vein_ref) in theme.rare_veins.iter().enumerate() {
-                let rare_vein = *rare_vein_ref as usize;
-                let rare_vein_chance =
-                    theme.rare_settings[index1 * 4 + (if self.star.is_birth() { 0 } else { 1 })];
-                let rare_setting_1 = theme.rare_settings[index1 * 4 + 2];
-                let rare_setting_2 = theme.rare_settings[index1 * 4 + 3];
-                let adjusted_rare_chance =
-                    1.0 - (1.0 - rare_vein_chance).powf(star_type_multiplier);
-                let adjust_rare_count = 1.0 - (1.0 - rare_setting_2).powf(star_type_multiplier);
-                if rand1.next_f64() < (adjusted_rare_chance as f64) {
-                    vein_spots[rare_vein] += 1;
-                    vein_counts[rare_vein] = adjust_rare_count;
-                    vein_opacities[rare_vein] = adjust_rare_count;
+            let star = RareStar::of(&self.star) as usize;
+            for rare in rare {
+                let chances = if self.star.is_birth() {
+                    &rare.birth_chance
+                } else {
+                    &rare.chance
+                };
+                if rand1.next_f64() < (chances[star] as f64) {
+                    vein_spots[rare.vein] += 1;
+                    vein_counts[rare.vein] = rare.count[star];
+                    vein_opacities[rare.vein] = rare.count[star];
                     for _ in 1..12 {
-                        if rand1.next_f64() >= (rare_setting_1 as f64) {
+                        if rand1.next_f64() >= (rare.next_chance as f64) {
                             break;
                         }
-                        vein_spots[rare_vein] += 1;
+                        vein_spots[rare.vein] += 1;
                     }
                 }
             }
@@ -670,7 +669,7 @@ impl<'a> Planet<'a> {
                 resource_coef *= 2.0 / 3.0;
             } else if is_rare_resource {
                 if resource_coef > 1.0 {
-                    resource_coef = resource_coef.powf(0.8)
+                    resource_coef = mathf::pow(resource_coef, 0.8)
                 }
                 resource_coef *= 0.7;
             }
@@ -688,64 +687,90 @@ impl<'a> Planet<'a> {
         })
     }
 
-    pub fn get_max_vein(&self, vein_type: &VeinType) -> i64 {
+    /// How much of a vein type there can be, without generating the ground.
+    pub fn get_vein_limit(&self, vein_type: &VeinType) -> VeinLimit {
         if self.is_gas_giant() {
-            return 0;
+            return VeinLimit::default();
         }
-        let index = *vein_type as usize;
-        let VeinParams {
-            vein_spots,
-            vein_counts,
-            vein_opacities,
-            resource_coef,
-            ..
-        } = self.get_vein_params();
-        let vein_spot_count = vein_spots[index];
-        if vein_spot_count <= 0 {
-            return 0;
+        self.limit_of(self.get_vein_params(), *vein_type as usize)
+    }
+
+    /// The same for all vein types at once; the index is the type.
+    pub fn add_vein_limits(&self, limits: &mut [VeinLimit; VEIN_TYPES]) {
+        if self.is_gas_giant() {
+            return;
         }
-        // A single group is always a single group.
-        let max_group = if vein_spot_count > 1 {
-            vein_spot_count + 1
-        } else {
-            vein_spot_count
-        } as i64;
-        let is_oil = vein_type == &VeinType::Oil;
-        let max_patch = if is_oil {
-            1
-        } else {
-            let vein_count_factor = vein_counts[index];
-            (vein_count_factor * 24.0).round_ties_even() as i64
-        };
+        let params = self.get_vein_params();
+        for (index, limit) in limits.iter_mut().enumerate() {
+            if params.vein_spots[index] > 0 {
+                *limit += self.limit_of(params, index);
+            }
+        }
+    }
 
-        let max_amount = if !is_oil && self.game_desc.is_infinite_resource() {
-            1
-        } else {
-            let total_amount_factor = if is_oil {
-                resource_coef.powf(0.5)
+    fn limit_of(&self, params: &VeinParams, index: usize) -> VeinLimit {
+        const IRON: usize = VeinType::Iron as usize;
+        const COPPER: usize = VeinType::Copper as usize;
+        const OIL: usize = VeinType::Oil as usize;
+
+        let mut limit = VeinLimit::default();
+        let mut add = |veins: i32, opacity: f32| {
+            let veins = veins as f64;
+            if index != OIL && self.game_desc.is_infinite_resource() {
+                limit += VeinLimit {
+                    most: veins,
+                    mean: veins,
+                    variance: 0.0,
+                };
+                return;
+            }
+            let (resource_coef, multiplier) = if index == OIL {
+                (
+                    mathf::pow(params.resource_coef, 0.5),
+                    self.game_desc.oil_amount_multiplier() as f64,
+                )
             } else {
-                *resource_coef
+                (
+                    params.resource_coef,
+                    self.game_desc.resource_multiplier as f64,
+                )
             };
-            let base_amount = ((vein_opacities[index] * 100000.0 * total_amount_factor)
-                .round_ties_even() as i32)
-                .max(20);
-            let amount_variance = if base_amount < 16000 {
-                ((base_amount as f32) * (15.0 / 16.0)).floor() as i32
-            } else {
-                15000
+            let (base, spread) = vein_amounts(opacity, resource_coef);
+            let (base, spread) = (base as f64, spread as f64);
+            let scale = 1.1 * multiplier;
+            let rounding = 0.6 * multiplier + 1.0;
+            limit += VeinLimit {
+                most: veins * ((base + spread) * scale + rounding),
+                mean: veins * (base * scale + rounding),
+                variance: veins * scale * scale * spread * (spread + 1.0) / 3.0,
             };
-
-            let x1 = (((base_amount + amount_variance) as f32) * 1.1).round_ties_even();
-            let x2 = (if vein_type == &VeinType::Oil {
-                x1 * self.game_desc.oil_amount_multiplier()
-            } else {
-                x1 * self.game_desc.resource_multiplier
-            })
-            .round_ties_even() as i64;
-            x2.max(1)
         };
-
-        max_group * max_patch * max_amount
+        let mut groups = params.vein_spots[index];
+        if groups > 1 {
+            // A single group is always a single group, others are one more or less.
+            groups += if index == IRON {
+                // Iron is decided first, so it is easy to say.
+                let rand2: [f64; 5] = DspRandom::first(params.rand2_seed);
+                (rand2[if params.is_birth_planet { 0 } else { 4 }] * 3.0) as i32 - 1
+            } else {
+                1
+            };
+        }
+        if groups > 0 {
+            let veins = if index == OIL {
+                1
+            } else {
+                (params.vein_counts[index] * 24.0)
+                    .round_ties_even()
+                    .max(1.0) as i32
+            };
+            add(groups * veins, params.vein_opacities[index]);
+        }
+        if params.is_birth_planet && matches!(index, IRON | COPPER) {
+            // One more group close to the place where the game starts.
+            add(6, 0.2);
+        }
+        limit
     }
 
     pub fn get_estimated_veins(&self) -> &Vec<EstimatedVein> {
@@ -781,7 +806,7 @@ impl<'a> Planet<'a> {
                         vein.max_patch = (vein_count_factor * 24.0).round_ties_even() as i32;
                     }
                     let total_amount_factor = if vein.vein_type == VeinType::Oil {
-                        resource_coef.powf(0.5)
+                        mathf::pow(*resource_coef, 0.5)
                     } else {
                         *resource_coef
                     };
@@ -789,15 +814,8 @@ impl<'a> Planet<'a> {
                         vein.min_amount = 1;
                         vein.max_amount = 1;
                     } else {
-                        let base_amount =
-                            ((vein_opacities[index3 as usize] * 100000.0 * total_amount_factor)
-                                .round_ties_even() as i32)
-                                .max(20);
-                        let amount_variance = if base_amount < 16000 {
-                            ((base_amount as f32) * (15.0 / 16.0)).floor() as i32
-                        } else {
-                            15000
-                        };
+                        let (base_amount, amount_variance) =
+                            vein_amounts(vein_opacities[index3 as usize], total_amount_factor);
                         let map_amount = |amount: i32| -> i32 {
                             let x1 = ((amount as f32) * 1.1).round_ties_even();
                             let x2 = (if vein.vein_type == VeinType::Oil {
@@ -1123,18 +1141,12 @@ impl<'a> Planet<'a> {
                     }
                 }
                 let adjusted_resource_coef = if is_oil {
-                    resource_coef.powf(0.5)
+                    mathf::pow(*resource_coef, 0.5)
                 } else {
                     *resource_coef
                 };
-                let total_amount = ((vein_density * 100000.0 * adjusted_resource_coef)
-                    .round_ties_even() as i32)
-                    .max(20);
-                let amount_variance = if total_amount < 16000 {
-                    ((total_amount as f32) * (15.0 / 16.0)) as i32
-                } else {
-                    15000
-                };
+                let (total_amount, amount_variance) =
+                    vein_amounts(vein_density, adjusted_resource_coef);
                 let min_value = total_amount - amount_variance;
                 let value_range = amount_variance * 2 + 1;
                 for pos in vein_nodes.iter() {
@@ -1189,8 +1201,8 @@ impl<'a> Planet<'a> {
         let segment = ((self.radius / 4.0 + 0.1) as i32 * 4) as f32;
         let two_pi = PI as f32 * 2.0;
         let pos = pos.normalized();
-        let latitude_angle = pos.1.asin();
-        let mut longitude_angle = pos.0.atan2(-pos.2);
+        let latitude_angle = mathf::asin(pos.1);
+        let mut longitude_angle = mathf::atan2(pos.0, -pos.2);
         let mut latitude_index_raw = latitude_angle / two_pi * segment;
         let latitude_index = (latitude_index_raw.abs() - 0.1).max(0.0) as i32;
         let longitude_segment_count =
@@ -1200,10 +1212,10 @@ impl<'a> Planet<'a> {
         longitude_index_raw = (longitude_index_raw * 5.0).round_ties_even() / 5.0;
         let latitude_radians = latitude_index_raw / segment * two_pi;
         longitude_angle = longitude_index_raw / longitude_segment_count * two_pi;
-        let latitude_sin = latitude_radians.sin();
-        let latitude_cos = latitude_radians.cos();
-        let longitude_sin = longitude_angle.sin();
-        let longitude_cos = longitude_angle.cos();
+        let latitude_sin = mathf::sin(latitude_radians);
+        let latitude_cos = mathf::cos(latitude_radians);
+        let longitude_sin = mathf::sin(longitude_angle);
+        let longitude_cos = mathf::cos(longitude_angle);
         VectorF3(
             latitude_cos * longitude_sin,
             latitude_sin,
@@ -1213,11 +1225,8 @@ impl<'a> Planet<'a> {
 }
 
 fn determine_longitude_segment_count(latitude_index: i32, segment: f32) -> i32 {
-    let candidate_segment_count = (((latitude_index as f32) / (segment / 4.0) * PI as f32 * 0.5)
-        .cos()
-        .abs()
-        * segment)
-        .ceil() as usize;
+    let latitude = (latitude_index as f32) / (segment / 4.0) * PI as f32 * 0.5;
+    let candidate_segment_count = (mathf::cos(latitude).abs() * segment).ceil() as usize;
     if candidate_segment_count < 500 {
         SEGMENT_TABLE[candidate_segment_count]
     } else {

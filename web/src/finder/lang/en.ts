@@ -124,6 +124,8 @@ function timeText(seconds: number): string {
         return `${Math.floor(minutes / 60)} h ${minutes % 60} min`
     return hours < 48 ? `${hours} h` : `${Math.round(hours / 24)} days`
 }
+/** "10.8 GB" */
+const bytesText = (n: number) => `${(n / 1e9).toFixed(1)} GB`
 /** "1 planet", "3 planets" */
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`
 
@@ -657,6 +659,8 @@ export const en = {
 
         found: (n: number) => (n ? `${whole(n)} found` : "Nothing found yet"),
         running: "Searching.",
+        /** Files with answers are just being prepared, see `fast`. */
+        waiting: "Goes on as soon as more seeds are prepared.",
         paused: "Stopped.",
         finished: "Finished.",
         full: (n: number) =>
@@ -690,10 +694,50 @@ export const en = {
         howTitle: "How it searches",
         how: "It goes through the seeds from 0 up on your computer; nothing is sent anywhere. Amounts are the real ones, the same that the Galaxy page shows. You can stop at any time, close the page and continue later from the same place.",
 
+        /** Leads to `fast` when it would take long. */
+        faster: "How to make it much faster",
+
         previous: "Previous found galaxy",
         next: "Next found galaxy",
         position: (n: number, of: number) =>
             `${whole(n)} of ${whole(of)} found`,
+    },
+
+    /** Files with prepared answers. */
+    fast: {
+        title: "Fast search",
+        what: "Facts about all 100 million seeds can be prepared and kept on your disk. Something rare is then found in seconds instead of minutes. This is for galaxies of 64 stars with 1× resources.",
+        price: (bytes: number) =>
+            `It needs ${bytesText(bytes)} of disk and takes from half an hour to a few hours, but only once. You can stop at any time and go on later.`,
+        unable: "This browser does not let a page keep such files. Chrome and Edge do.",
+        choose: "Choose a folder and start",
+        locked: (folder: string) =>
+            `The files are in the folder “${folder}”. The browser wants you to allow the page to read them again.`,
+        allow: "Allow",
+        gone: (folder: string) =>
+            `The folder “${folder}” is not there. Is its disk connected?`,
+        lookAgain: "Look again",
+        partly: (folder: string) =>
+            `Seeds that are prepared are searched much faster than the others. The files are in the folder “${folder}”.`,
+        goOn: "Prepare the rest",
+        building: (seconds: number | null) =>
+            `Preparing${seconds === null ? "" : `, about ${timeText(seconds)} left`}. What is ready is already used.`,
+        stop: "Stop preparing",
+        complete: (bytes: number, folder: string) =>
+            `All seeds are prepared: ${bytesText(bytes)} in the folder “${folder}”.`,
+        share: percent,
+        notNow: "Not used for the cards on the left: it works only for galaxies of 64 stars with 1× resources.",
+        trouble: {
+            full: (bytes: number) =>
+                `There is not enough free space on the disk. ${bytesText(bytes)} more is needed.`,
+            failed: () => "The files could not be written into this folder.",
+            refused: () =>
+                "The browser does not allow writing into this folder.",
+        },
+        otherFolder: "Other folder",
+        delete: "Delete",
+        deleteNote: (bytes: number) =>
+            `Deletes ${bytesText(bytes)} of prepared files. To have them again, they would have to be prepared again.`,
     },
 
     saved: {

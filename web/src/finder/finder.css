@@ -248,6 +248,8 @@ svg {
 .fx-note > button:hover,
 .sv > button:hover,
 .fx-link:hover,
+.fs-b > button:not(.go):hover,
+.rare button:hover,
 .lb-b button:hover:not([aria-disabled="true"]),
 .pl-top button:hover,
 .ed-or button:hover {
@@ -541,6 +543,12 @@ svg {
 .rare span:first-child {
     color: var(--ink2);
 }
+.rare button {
+    align-self: flex-start;
+    margin-top: 2px;
+    text-align: left;
+    color: var(--hot);
+}
 .hot {
     display: flex;
     flex-direction: column;
@@ -642,6 +650,7 @@ svg {
     color: var(--ink3);
 }
 .mn-list .go,
+.fs-b .go,
 .lb-b .go {
     display: inline-block;
     width: auto;
@@ -653,6 +662,7 @@ svg {
     border: 1px solid var(--hot);
 }
 .mn-list .go:hover:not([aria-disabled="true"]),
+.fs-b .go:hover,
 .lb-b .go:hover:not([aria-disabled="true"]) {
     background: rgb(232 135 95 / 0.16);
     text-decoration: none;
@@ -1547,6 +1557,41 @@ svg {
 }
 .rs-power {
     padding: 0 var(--pad);
+}
+/* Preparing answers for fast searches */
+.fs .sr-bar {
+    margin: 0 var(--pad) 10px;
+}
+.fs .fx-hint {
+    /* A path to a folder has no spaces. */
+    overflow-wrap: anywhere;
+}
+.fs .fx-hint + .fx-hint {
+    margin-top: 8px;
+}
+.fs .bad {
+    color: var(--hot);
+}
+.fs-b {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 16px;
+    padding: 12px var(--pad) 0;
+    font-size: 13px;
+    color: var(--ink2);
+}
+.fs-b:empty {
+    display: none;
+}
+.fs-b .sv {
+    position: static;
+}
+.fs-b .sv .mn-list {
+    top: calc(100% + 6px);
+    left: var(--pad);
+    right: auto;
 }
 .fx-empty .rs-go {
     color: var(--hot);

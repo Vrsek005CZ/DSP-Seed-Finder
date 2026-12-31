@@ -2,7 +2,7 @@
     "extends": "./tsconfig.base.json",
     "compilerOptions": {
         "composite": true,
-        "lib": ["ESNext", "WebWorker"],
+        "lib": ["ESNext", "WebWorker", "WebWorker.AsyncIterable"],
         "paths": {
             "worldgen-wasm": ["../pkg"],
             "#linguiCore": ["../web/src/linguiCore.ts"]

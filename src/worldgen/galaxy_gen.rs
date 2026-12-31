@@ -24,23 +24,90 @@ fn generate_temp_poses(seed: i32, target_count: usize) -> Vec<Vector3> {
     let mut tmp_poses = Vec::with_capacity(max_count);
     random_poses(&mut tmp_poses, seed, max_count);
 
+    // From the end only every fourth stays, until there are few enough.
+    let mut count = tmp_poses.len();
+    let mut thinned_from = count;
     for index in (0..tmp_poses.len()).rev() {
+        thinned_from = index;
         if index % ITER_COUNT != 0 {
-            tmp_poses.remove(index);
+            count -= 1;
         }
-        if tmp_poses.len() <= target_count {
+        if count <= target_count {
             break;
         }
     }
+    let mut index = 0;
+    tmp_poses.retain(|_| {
+        let stays = index < thinned_from || index % ITER_COUNT == 0;
+        index += 1;
+        stays
+    });
 
     tmp_poses
+}
+
+/// Which points are in which square, so that only a few have to be compared.
+/// Squares are as large as the least distance between two points.
+struct Squares {
+    /// Points in each row and in each column of squares, one bit for a point.
+    rows: [[u64; Self::WORDS]; Self::SIDE],
+    columns: [[u64; Self::WORDS]; Self::SIDE],
+}
+impl Squares {
+    /// A power of two. Squares repeat after so many, which only means that
+    /// sometimes a distant point is compared too.
+    const SIDE: usize = 32;
+    /// Enough for all points around 64 stars.
+    const WORDS: usize = 64 * ITER_COUNT / 64;
+
+    fn new() -> Self {
+        Self {
+            rows: [[0; Self::WORDS]; Self::SIDE],
+            columns: [[0; Self::WORDS]; Self::SIDE],
+        }
+    }
+    /// Nobody walks further than 1000, so the sum is always between 2048 and
+    /// 4096 and the upper bits of its fraction are the whole part of its half.
+    /// All sums are rounded to the same step, which 2 is a multiple of: points
+    /// closer than that are never more than one square apart.
+    fn of(pt: &Vector3) -> (usize, usize) {
+        const { assert!(MIN_DIST == 2.0) };
+        let square = |x: f64| ((x + 3072.0).to_bits() >> 42) as usize % Self::SIDE;
+        (square(pt.0), square(pt.2))
+    }
+    fn add(&mut self, index: usize, pt: &Vector3) {
+        let (row, column) = Self::of(pt);
+        self.rows[row][index / 64] |= 1 << (index % 64);
+        self.columns[column][index / 64] |= 1 << (index % 64);
+    }
+    fn check_collision(&self, points: &[Vector3], pt: &Vector3) -> bool {
+        fn around(lines: &[[u64; Squares::WORDS]; Squares::SIDE], i: usize, word: usize) -> u64 {
+            lines[(i + Squares::SIDE - 1) % Squares::SIDE][word]
+                | lines[i][word]
+                | lines[(i + 1) % Squares::SIDE][word]
+        }
+        let (row, column) = Self::of(pt);
+        for word in 0..points.len().div_ceil(64) {
+            let mut near = around(&self.rows, row, word) & around(&self.columns, column, word);
+            while near != 0 {
+                let index = word * 64 + near.trailing_zeros() as usize;
+                if points[index].distance_sq_from(pt) < MIN_DIST_SQ {
+                    return true;
+                }
+                near &= near - 1;
+            }
+        }
+        false
+    }
 }
 
 fn random_poses(tmp_poses: &mut Vec<Vector3>, seed: i32, max_count: usize) {
     let mut rand = DspRandom::new(seed);
     let drunk_walk_count_rand = rand.next_f64();
     let mut tmp_drunk: Vec<Vector3> = Vec::with_capacity(max_count);
+    let mut squares = Squares::new();
     tmp_poses.push(Vector3::zero());
+    squares.add(0, &Vector3::zero());
     let drunk_num = (drunk_walk_count_rand * DRUNK_NUM_RANGE + (MIN_DRUNK_NUM as f64)) as i32;
     for _ in 0..drunk_num {
         for _ in 0..256 {
@@ -53,8 +120,9 @@ fn random_poses(tmp_poses: &mut Vec<Vector3>, seed: i32, max_count: usize) {
                 let distance = squared_length.sqrt();
                 let step_len_mult = (first_step_len_rand * STEP_DIFF + MIN_DIST) / distance;
                 let pt = Vector3(u * step_len_mult, w * step_len_mult, v * step_len_mult);
-                if !check_collision(tmp_poses, &pt) {
+                if !squares.check_collision(tmp_poses, &pt) {
                     tmp_drunk.push(pt);
+                    squares.add(tmp_poses.len(), &pt);
                     tmp_poses.push(pt);
                     if tmp_poses.len() >= max_count {
                         return;
@@ -81,8 +149,9 @@ fn random_poses(tmp_poses: &mut Vec<Vector3>, seed: i32, max_count: usize) {
                             pt.1 + w * step_len_mult,
                             pt.2 + v * step_len_mult,
                         );
-                        if !check_collision(tmp_poses, &new_pt) {
+                        if !squares.check_collision(tmp_poses, &new_pt) {
                             *pt = new_pt;
+                            squares.add(tmp_poses.len(), &new_pt);
                             tmp_poses.push(new_pt);
                             if tmp_poses.len() >= max_count {
                                 return;
@@ -94,12 +163,6 @@ fn random_poses(tmp_poses: &mut Vec<Vector3>, seed: i32, max_count: usize) {
             }
         }
     }
-}
-
-fn check_collision(tmp_poses: &Vec<Vector3>, pt: &Vector3) -> bool {
-    tmp_poses
-        .iter()
-        .any(|existing_point| existing_point.distance_sq_from(pt) < MIN_DIST_SQ)
 }
 
 fn generate_stars<'a>(

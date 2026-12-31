@@ -62,7 +62,13 @@ export interface CardMatch {
 
 /** What a searching thread gets: what to look for comes first, then blocks of
  *  seeds one after another. */
-export type SearchOrder = Query | { first: number; count: number }
+export type SearchOrder = Query | { folder: Folder } | SeedOrder
+export interface SeedOrder {
+    first: number
+    count: number
+    /** With the help of a file with prepared answers; all seeds must be in one. */
+    prepared: boolean
+}
 export interface SearchAnswer {
     first: number
     count: number
@@ -70,4 +76,48 @@ export interface SearchAnswer {
     seeds: number[]
     /** Time it took, in milliseconds. */
     took: number
+    /** The file could not be read, so nothing has been searched. */
+    lost: boolean
 }
+
+// ---------- prepared answers, see src/index.rs ----------
+
+/** Seeds in one file. */
+export const BLOCK = 1_000_000
+/** Files for all seeds. */
+export const BLOCKS = 100
+export const FILE_BYTES = 107_875_256
+/** Only searches in such galaxies can use them. */
+export const isPreparedFor = (game: GameDesc) =>
+    game.starCount === 64 && game.resourceMultiplier === 1
+
+/** Where the files are: a handle in a browser, a path in the program for
+ *  Windows. */
+export type Folder = FileSystemDirectoryHandle | string
+export interface FolderContent {
+    /** Is the folder there at all? */
+    found: boolean
+    /** Numbers of finished files. */
+    ready: number[]
+    /** Bytes that still fit there; null = not known. */
+    free: number | null
+}
+/** How the making of a file ended. */
+export type Outcome =
+    | "done"
+    | "stopped"
+    /** The disk is full. */
+    | "full"
+    /** It could not be written for some other reason. */
+    | "failed"
+
+/** Questions for files.worker.ts. */
+export type FileQuestion =
+    /** Answers about some seeds of one file. */
+    | { type: "prepare"; first: number; count: number }
+    /** Puts together a new file from them. */
+    | { type: "begin"; block: number }
+    | { type: "put"; first: number; piece: Uint8Array }
+    | { type: "write"; block: number; folder: FileSystemDirectoryHandle }
+    | { type: "look"; folder: FileSystemDirectoryHandle }
+    | { type: "delete"; folder: FileSystemDirectoryHandle }

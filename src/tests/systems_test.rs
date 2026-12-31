@@ -1,5 +1,5 @@
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::cell::Cell;
 
     use crate::data::enums::{SpectrType, StarType, VeinType};
@@ -92,7 +92,7 @@ mod tests {
             _ => StarKind::M,
         }
     }
-    fn system_is(sp: &StarWithPlanets, spec: &SystemSpec) -> bool {
+    pub fn system_is(sp: &StarWithPlanets, spec: &SystemSpec) -> bool {
         let planets = sp.get_planets();
         let distance = sp.star.get_position().magnitude();
         let radius = sp.star.get_dyson_radius() as f64;
@@ -142,12 +142,12 @@ mod tests {
 
     // ---------- random cards ----------
 
-    struct Dice(DspRandom);
+    pub struct Dice(pub DspRandom);
     impl Dice {
-        fn chance(&mut self, p: f64) -> bool {
+        pub fn chance(&mut self, p: f64) -> bool {
             self.0.next_f64() < p
         }
-        fn below(&mut self, n: usize) -> usize {
+        pub fn below(&mut self, n: usize) -> usize {
             (self.0.next_f64() * n as f64) as usize % n
         }
         fn need(&mut self, whole: bool, infinite: bool) -> Need {
@@ -265,7 +265,7 @@ mod tests {
             }
             spec
         }
-        fn cards(&mut self, infinite: bool) -> Vec<SystemCard> {
+        pub fn cards(&mut self, infinite: bool) -> Vec<SystemCard> {
             (0..1 + self.below(3))
                 .map(|i| SystemCard {
                     start: i == 0 && self.chance(0.3),

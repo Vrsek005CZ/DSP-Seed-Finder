@@ -1,15 +1,17 @@
 use super::enums::{SpectrType, StarType};
 use super::game_desc::GameDesc;
-use super::random::DspRandom;
+use super::mathf;
+use super::random::{as_seed, DspRandom};
 use super::vector3::Vector3;
 use serde::ser::{Serialize, SerializeStruct, Serializer};
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, OnceCell};
 use std::f64::consts::PI;
 
 #[derive(Debug)]
 pub struct Star<'a> {
     pub game_desc: &'a GameDesc,
-    pub used_theme_ids: RefCell<Vec<i32>>,
+    /// A bit for each id of a theme that its planets already have.
+    pub used_themes: Cell<u32>,
     pub index: usize,
     pub name_seed: i32,
     position: Cell<Vector3>,
@@ -20,8 +22,8 @@ pub struct Star<'a> {
     age_num2: f32,
     age_num3: f32,
     lifetime_factor: f64,
-    radius_factor: f64,
     pub planets_seed: i32,
+    hive_seed: i32,
     safety_factor_modifier: f64,
     max_hive_count_modifier: i32,
     mass_params: (f64, f64, f64, f64, f32),
@@ -40,7 +42,6 @@ pub struct Star<'a> {
     mass: OnceCell<f32>,
     orbit_scaler: OnceCell<f32>,
     dyson_radius: OnceCell<i32>,
-    hive_rand: RefCell<DspRandom>,
     max_hive_count: OnceCell<i32>,
     initial_hive_count: OnceCell<i32>,
 }
@@ -54,11 +55,8 @@ impl<'a> Star<'a> {
         need_type: StarType,
         need_spectr: &SpectrType,
     ) -> Self {
-        let mut rand1 = DspRandom::new(seed);
-        let name_seed = rand1.next_seed();
-        let mut rand2 = DspRandom::new(rand1.next_seed());
-        rand1.next_f64();
-        let planets_seed = rand1.next_seed();
+        let [name_seed, seed2, _, planets_seed] = DspRandom::first(seed).map(as_seed);
+        let mut rand2 = DspRandom::new(seed2);
         let mass_random1 = rand2.next_f64();
         let mass_random2 = rand2.next_f64();
         let age_factor = rand2.next_f64();
@@ -70,7 +68,6 @@ impl<'a> Star<'a> {
         let mass_factor = if index == 0 { 0.0 } else { rand2.next_f64() };
         let lifetime_factor = rand2.next_f64();
         let radius_exponent = rand2.next_f64() * 0.4 - 0.2;
-        let radius_factor = 2_f64.powf(radius_exponent);
         let hive_seed = rand2.next_seed();
         let mut hive_rand = DspRandom::new(hive_seed);
         let safety_factor_modifier = hive_rand.next_f64();
@@ -89,7 +86,7 @@ impl<'a> Star<'a> {
 
         Self {
             game_desc,
-            used_theme_ids: RefCell::new(vec![]),
+            used_themes: Cell::new(0),
             index,
             name_seed,
             position: Cell::new(position),
@@ -100,8 +97,8 @@ impl<'a> Star<'a> {
             age_num2,
             age_num3,
             lifetime_factor,
-            radius_factor,
             planets_seed,
+            hive_seed,
             mass_params,
             safety_factor_modifier,
             max_hive_count_modifier,
@@ -120,7 +117,6 @@ impl<'a> Star<'a> {
             mass: OnceCell::new(),
             orbit_scaler: OnceCell::new(),
             dyson_radius: OnceCell::new(),
-            hive_rand: RefCell::new(hive_rand),
             max_hive_count: OnceCell::new(),
             initial_hive_count: OnceCell::new(),
         }
@@ -147,7 +143,7 @@ impl<'a> Star<'a> {
             if self.is_birth() {
                 let birth_mass_exponent =
                     rand_normal(0.0, 0.08, mass_random1, mass_random2).clamp(-0.2, 0.2);
-                2_f32.powf(birth_mass_exponent)
+                mathf::pow(2.0, birth_mass_exponent)
             } else {
                 match self.star_type {
                     StarType::WhiteDwarf => (1.0 + mass_random2 * 5.0) as f32,
@@ -187,7 +183,10 @@ impl<'a> Star<'a> {
                             })
                             .clamp(-2.4, 4.65)
                         };
-                        2_f32.powf((mass_exponent as f64 + (mass_factor - 0.5) * 0.2 + 1.0) as f32)
+                        mathf::pow(
+                            2.0,
+                            (mass_exponent as f64 + (mass_factor - 0.5) * 0.2 + 1.0) as f32,
+                        )
                     }
                 }
             }
@@ -201,11 +200,11 @@ impl<'a> Star<'a> {
             } else {
                 let mut distance_factor = (self.get_position().magnitude() as f32) / 32.0;
                 if (distance_factor as f64) > 1.0 {
-                    distance_factor =
-                        ((((distance_factor.ln() + 1.0).ln() + 1.0).ln() + 1.0).ln() + 1.0).ln()
-                            + 1.0
+                    for _ in 0..5 {
+                        distance_factor = mathf::log(distance_factor) + 1.0;
+                    }
                 }
-                7.0_f32.powf(distance_factor) * 0.6
+                mathf::pow(7.0, distance_factor) * 0.6
             }
         })
     }
@@ -242,12 +241,12 @@ impl<'a> Star<'a> {
             let mut adjusted_lifetime = (lifetime as f32) * age;
             if adjusted_lifetime > 5000.0 {
                 adjusted_lifetime =
-                    (((adjusted_lifetime / 5000.0).ln() as f64 + 1.0) * 5000.0) as f32;
+                    ((mathf::log(adjusted_lifetime / 5000.0) as f64 + 1.0) * 5000.0) as f32;
             }
             if adjusted_lifetime > 8000.0 {
-                adjusted_lifetime =
-                    (((((adjusted_lifetime / 8000.0).ln() + 1.0).ln() + 1.0).ln() as f64 + 1.0)
-                        * 8000.0) as f32;
+                let logarithm =
+                    mathf::log(mathf::log(mathf::log(adjusted_lifetime / 8000.0) + 1.0) + 1.0);
+                adjusted_lifetime = ((logarithm as f64 + 1.0) * 8000.0) as f32;
             }
             adjusted_lifetime / age
         }
@@ -280,7 +279,7 @@ impl<'a> Star<'a> {
 
     pub fn get_temperature_factor(&self) -> f32 {
         *self.temperature_factor.get_or_init(|| {
-            ((1.0 - (self.get_age().clamp(0.0, 1.0).powf(20.0) as f64) * 0.5) as f32)
+            ((1.0 - (mathf::pow(self.get_age().clamp(0.0, 1.0), 20.0) as f64) * 0.5) as f32)
                 * self.get_unmodified_mass()
         })
     }
@@ -302,7 +301,7 @@ impl<'a> Star<'a> {
             _ => {
                 let temperature = self.get_unmodified_temperature();
                 if self.star_type == StarType::GiantStar {
-                    let age_mass_factor = 1.0 - self.get_age().powf(30.0) * 0.5;
+                    let age_mass_factor = 1.0 - mathf::pow(self.get_age(), 30.0) * 0.5;
                     temperature * age_mass_factor
                 } else {
                     temperature
@@ -349,7 +348,7 @@ impl<'a> Star<'a> {
 
     pub fn get_luminosity(&self) -> f32 {
         *self.luminosity.get_or_init(|| {
-            let base = self.get_temperature_factor().powf(0.7);
+            let base = mathf::pow(self.get_temperature_factor(), 0.7);
             let factor = match self.star_type {
                 StarType::BlackHole => 1.0 / 1000.0 * self.age_num1,
                 StarType::NeutronStar => 0.1 * self.age_num1,
@@ -359,7 +358,7 @@ impl<'a> Star<'a> {
             };
             let real = base * factor;
             // displayed
-            (real.powf(0.33) * 1000.0).round_ties_even() / 1000.0
+            (mathf::pow(real, 0.33) * 1000.0).round_ties_even() / 1000.0
         })
     }
 
@@ -370,11 +369,12 @@ impl<'a> Star<'a> {
                     .powf(((self.get_unmodified_mass() as f64).log10() - 0.7).abs())
                     * 5.0) as f32;
                 if giant_radius > 10.0 {
-                    giant_radius = ((giant_radius * 0.1).ln() + 1.0) * 10.0;
+                    giant_radius = (mathf::log(giant_radius * 0.1) + 1.0) * 10.0;
                 }
                 giant_radius * self.age_num2
             } else {
-                (((self.get_unmodified_mass() as f64).powf(0.4) * self.radius_factor) as f32)
+                let radius_factor = 2_f64.powf(self.mass_params.2);
+                (((self.get_unmodified_mass() as f64).powf(0.4) * radius_factor) as f32)
                     * (match self.star_type {
                         StarType::NeutronStar => 0.15,
                         StarType::WhiteDwarf => 0.2,
@@ -389,7 +389,7 @@ impl<'a> Star<'a> {
             if self.star_type == StarType::GiantStar {
                 3.0 * self.get_habitable_radius()
             } else {
-                let r = 1.7_f32.powf((self.get_class_factor() as f32) + 2.0);
+                let r = mathf::pow(1.7, (self.get_class_factor() as f32) + 2.0);
                 let factor = match self.star_type {
                     StarType::BlackHole => 0.4 * self.age_num1,
                     StarType::NeutronStar => 3.0 * self.age_num1,
@@ -412,7 +412,7 @@ impl<'a> Star<'a> {
             if factor == 0.0 {
                 0.0
             } else {
-                (1.7_f32.powf((self.get_class_factor() as f32) + 2.0)
+                (mathf::pow(1.7, (self.get_class_factor() as f32) + 2.0)
                     + if self.is_birth() { 0.2 } else { 0.25 })
                     * factor
             }
@@ -426,7 +426,7 @@ impl<'a> Star<'a> {
                 self.get_unmodified_mass() * 0.2 * self.age_num1
             }
             StarType::GiantStar => {
-                let age_mass_factor = 1.0 - self.get_age().powf(30.0) * 0.5;
+                let age_mass_factor = 1.0 - mathf::pow(self.get_age(), 30.0) * 0.5;
                 self.get_unmodified_mass() * age_mass_factor
             }
             _ => self.get_unmodified_mass(),
@@ -435,7 +435,7 @@ impl<'a> Star<'a> {
 
     pub fn get_orbit_scaler(&self) -> f32 {
         *self.orbit_scaler.get_or_init(|| {
-            let mut orbit_scaler = 1.35_f32.powf((self.get_class_factor() as f32) + 2.0);
+            let mut orbit_scaler = mathf::pow(1.35, (self.get_class_factor() as f32) + 2.0);
             if orbit_scaler < 1.0 {
                 orbit_scaler += (1.0 - orbit_scaler) * 0.6;
             }
@@ -463,7 +463,7 @@ impl<'a> Star<'a> {
         let mut adjusted_distance =
             (((self.get_position().magnitude() - 2.0) / 20.0) as f32).clamp(0.0, 2.5);
         if adjusted_distance > 1.0 {
-            adjusted_distance = (adjusted_distance.ln() + 1.0).ln() + 1.0
+            adjusted_distance = mathf::log(mathf::log(adjusted_distance) + 1.0) + 1.0
         }
         let normalized_distance = adjusted_distance / 1.4;
         let star_type_color_factor: f32 = match self.star_type {
@@ -471,7 +471,7 @@ impl<'a> Star<'a> {
             StarType::NeutronStar => 1.7,
             StarType::WhiteDwarf => 1.2,
             _ => {
-                let base_color_factor = self.get_color().powf(1.3);
+                let base_color_factor = mathf::pow(self.get_color(), 1.3);
                 if self.star_type == StarType::GiantStar {
                     base_color_factor.max(0.6)
                 } else if self.get_spectr() == SpectrType::O {
@@ -482,11 +482,19 @@ impl<'a> Star<'a> {
             }
         };
         ((1.0
-            - ((star_type_color_factor * 0.9 + 0.07).powf(0.73) as f64)
-                * (normalized_distance.powf(0.27) as f64)
+            - (mathf::pow(star_type_color_factor * 0.9 + 0.07, 0.73) as f64)
+                * (mathf::pow(normalized_distance, 0.27) as f64)
             + self.safety_factor_modifier * 0.08
             - 0.04) as f32)
             .clamp(0.0, 1.0)
+    }
+
+    /// Two of its numbers have already been used for the modifiers.
+    fn get_hive_rand(&self) -> DspRandom {
+        let mut rand = DspRandom::new(self.hive_seed);
+        rand.next_f64();
+        rand.next_f64();
+        rand
     }
 
     pub fn get_max_hive_count(&self) -> i32 {
@@ -522,7 +530,7 @@ impl<'a> Star<'a> {
                 } else if birth_avg_hives > max_hive_count as f32 {
                     birth_avg_hives = max_hive_count as f32;
                 }
-                let mut rand3 = self.hive_rand.borrow_mut();
+                let mut rand3 = self.get_hive_rand();
                 let mut initial_hive_count: i32 = -1;
                 for _ in 0..17 {
                     let r1_2 = rand3.next_f64();
@@ -535,14 +543,12 @@ impl<'a> Star<'a> {
                 }
                 return initial_hive_count.clamp(birth_min_hives, max_hive_count);
             }
-            let hive_probability_base = ((1.0
-                - (((self.get_safety_factor() * 1.05 - 0.15) as f32)
+            let danger = ((self.get_safety_factor() * 1.05 - 0.15) as f32).clamp(0.0, 1.0);
+            let hive_probability_base =
+                ((1.0 - (mathf::pow(danger, 0.82) as f64) - (((max_hive_count - 1) as f64) * 0.05))
+                    as f32)
                     .clamp(0.0, 1.0)
-                    .powf(0.82) as f64)
-                - (((max_hive_count - 1) as f64) * 0.05))
-                as f32)
-                .clamp(0.0, 1.0)
-                * ((1.1 - (max_hive_count as f64) * 0.1) as f32);
+                    * ((1.1 - (max_hive_count as f64) * 0.1) as f32);
             let raw_probability = if initial_colonize > 1.0 {
                 lerp(
                     hive_probability_base,
@@ -577,7 +583,7 @@ impl<'a> Star<'a> {
             } else {
                 0.5
             };
-            let mut rand3 = self.hive_rand.borrow_mut();
+            let mut rand3 = self.get_hive_rand();
             let mut initial_hive_count: i32 = -1;
             for _ in 0..65 {
                 let r1_2 = rand3.next_f64();

@@ -3,6 +3,7 @@ pub mod enums;
 pub mod galaxy;
 pub mod game_desc;
 pub mod math;
+pub mod mathf;
 pub mod planet;
 pub mod planet_algorithms;
 pub mod planet_grid;

@@ -10,10 +10,14 @@ import {
     onMount,
 } from "solid-js"
 import { Btn, Head, Stepper } from "./controls"
+import { isPreparedFor } from "./core"
+import { FastSearch } from "./FastSearch"
 import { choose, seed, setSeed } from "./galaxy"
+import { canKeep } from "./keeper"
 import { t } from "./lang"
-import { setPage } from "./library"
+import { page, setPage } from "./library"
 import { setState } from "./model"
+import { place, readyCount } from "./prepared"
 import {
     ALL_SEEDS,
     FoundStar,
@@ -26,6 +30,7 @@ import {
     loadSystems,
     odds,
     pause,
+    query,
     run,
     search,
     searching,
@@ -34,6 +39,7 @@ import {
     systems,
     threads,
     upToDate,
+    waiting,
 } from "./search"
 import { StarPicture } from "./SystemDrawing"
 
@@ -67,6 +73,17 @@ const Bar: Component = () => (
     </div>
 )
 
+const secondsLeft = () => (upToDate() && odds()?.seconds) || null
+
+/** Seconds after which it is worth saying that there is a faster way. */
+const LONG = 120
+const canBeFaster = () =>
+    canKeep &&
+    place() !== "locked" &&
+    !readyCount() &&
+    isPreparedFor(query().game) &&
+    (odds()?.seconds ?? 0) > LONG
+
 export const SearchBox: Component = () => {
     const goesOn = () => upToDate() && !finished() && !!run()?.next
     return (
@@ -89,13 +106,22 @@ export const SearchBox: Component = () => {
                         <>
                             <span>{t().search.odds(o().one, o().tried)}</span>
                             <span>
-                                {t().search.takes(
-                                    o().seconds,
-                                    upToDate() && !!run()?.next,
-                                )}
+                                {o().seconds === null
+                                    ? t().search.measuring
+                                    : t().search.takes(
+                                          o().seconds!,
+                                          upToDate() && !!run()?.next,
+                                      )}
                             </span>
                         </>
                     )}
+                </Show>
+                <Show
+                    when={!blocked() && canBeFaster() && page() !== "results"}
+                >
+                    <button type="button" onClick={() => setPage("results")}>
+                        {t().search.faster}
+                    </button>
                 </Show>
             </div>
             <Show
@@ -200,7 +226,9 @@ export const ResultsPage: Component = () => {
     })
     const state = createMemo(() =>
         searching()
-            ? t().search.running
+            ? waiting()
+                ? t().search.waiting
+                : t().search.running
             : broken()
               ? t().search.broken
               : finished()
@@ -292,12 +320,13 @@ export const SearchPanel: Component = () => (
             <div>
                 <dt>{t().search.left}</dt>
                 <dd class="num">
-                    <Show when={upToDate() && odds()} fallback="–">
-                        {(o) => <>{t().search.time(o().seconds)}</>}
-                    </Show>
+                    {secondsLeft() === null
+                        ? "–"
+                        : t().search.time(secondsLeft()!)}
                 </dd>
             </div>
         </dl>
+        <FastSearch />
         <Head title={t().search.power} />
         <div class="rs-power">
             <Stepper

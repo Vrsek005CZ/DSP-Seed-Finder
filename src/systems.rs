@@ -8,15 +8,16 @@
 use crate::data::enums::{SpectrType, StarType, VeinType};
 use crate::data::galaxy::Galaxy;
 use crate::data::game_desc::GameDesc;
-use crate::data::planet::Planet;
+use crate::data::planet::{Planet, VeinLimit};
 use crate::data::star::Star;
 use crate::data::star_planets::StarWithPlanets;
 use crate::worldgen::galaxy_gen::{create_stars, place_stars};
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
+use std::slice::from_ref;
 
 /// Crude oil per second from the amount in a seep.
-const OIL_RATE: f64 = 4e-5;
+pub const OIL_RATE: f64 = 4e-5;
 const METERS_PER_AU: f64 = 40000.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,7 +47,7 @@ pub enum StarKind {
 }
 
 impl StarKind {
-    fn of(star: &Star) -> Self {
+    pub fn of(star: &Star) -> Self {
         match star.star_type {
             StarType::WhiteDwarf => Self::WhiteDwarf,
             StarType::NeutronStar => Self::NeutronStar,
@@ -167,27 +168,24 @@ fn vein_total(planet: &Planet, vein: VeinType) -> Veins {
         .map(|v| v.amount as Veins)
         .sum()
 }
-/// Never less than `vein_total`.
-fn vein_bound(planet: &Planet, vein: VeinType) -> Veins {
-    if !planet.can_have_vein(&vein) {
-        0
-    } else if planet.is_birth() && matches!(vein, VeinType::Iron | VeinType::Copper) {
-        // Two more groups close to the place where the game starts.
-        Veins::MAX / 64
-    } else {
-        planet.get_max_vein(&vein)
+/// `vein_total` of these planets is never more.
+fn vein_limit(planets: &[Planet], vein: VeinType) -> f64 {
+    let mut limit = VeinLimit::default();
+    for planet in planets.iter().filter(|p| p.can_have_vein(&vein)) {
+        limit += planet.get_vein_limit(&vein);
     }
+    limit.amount()
 }
 
 impl Need {
     fn enough(&self, amount: f64) -> bool {
         amount > 0.0 && amount >= self.least
     }
-    fn vein_enough(&self, vein: VeinType, amount: Veins) -> bool {
+    fn vein_enough(&self, vein: VeinType, amount: f64) -> bool {
         self.enough(if vein == VeinType::Oil {
-            amount as f64 * OIL_RATE
+            amount * OIL_RATE
         } else {
-            amount as f64
+            amount
         })
     }
 
@@ -203,17 +201,21 @@ impl Need {
     }
     /// On these planets together. With `bound` real veins are not generated: then
     /// only "no" is certain, except for gases and oceans.
-    fn on<'p, 'a: 'p>(&self, planets: impl Iterator<Item = &'p Planet<'a>>, bound: bool) -> bool {
+    fn on(&self, planets: &[Planet], bound: bool) -> bool {
         match self.resource {
+            Resource::Vein(v) if bound => self.vein_enough(v, vein_limit(planets, v)),
             Resource::Vein(v) => {
                 let mut total: Veins = 0;
-                for planet in planets {
-                    total += if bound {
-                        vein_bound(planet, v)
-                    } else {
-                        vein_total(planet, v)
-                    };
-                    if self.vein_enough(v, total) {
+                for (i, planet) in planets.iter().enumerate() {
+                    if !planet.can_have_vein(&v) {
+                        continue;
+                    }
+                    // Can the rest still make up for what is missing?
+                    if !self.vein_enough(v, total as f64 + vein_limit(&planets[i..], v)) {
+                        return false;
+                    }
+                    total += vein_total(planet, v);
+                    if self.vein_enough(v, total as f64) {
                         return true;
                     }
                 }
@@ -221,15 +223,14 @@ impl Need {
             }
             Resource::Gas(id) => self.enough(
                 planets
+                    .iter()
                     .filter(|p| p.is_gas_giant())
                     .flat_map(|p| p.get_gases())
                     .filter(|(item, _)| *item == id)
                     .map(|(_, rate)| *rate as f64)
                     .sum(),
             ),
-            Resource::Ocean(id) => planets
-                .into_iter()
-                .any(|p| p.get_theme().water_item_id == id),
+            Resource::Ocean(id) => planets.iter().any(|p| p.get_theme().water_item_id == id),
         }
     }
     fn is_vein(&self) -> bool {
@@ -269,10 +270,7 @@ impl PlanetSpec {
             }
             Level::Bounds => {
                 self.meets(planet, Level::Themes)
-                    && self
-                        .resources
-                        .iter()
-                        .all(|n| n.on(std::iter::once(planet), true))
+                    && self.resources.iter().all(|n| n.on(from_ref(planet), true))
             }
             Level::Exact => {
                 self.meets(planet, Level::Bounds)
@@ -280,7 +278,7 @@ impl PlanetSpec {
                         .resources
                         .iter()
                         .filter(|n| n.is_vein())
-                        .all(|n| n.on(std::iter::once(planet), false))
+                        .all(|n| n.on(from_ref(planet), false))
             }
             Level::Star | Level::Position => true,
         }
@@ -420,7 +418,7 @@ impl SystemSpec {
                 self.resources
                     .iter()
                     .filter(|n| bound || n.is_vein())
-                    .all(|n| n.on(planets.iter(), bound))
+                    .all(|n| n.on(planets, bound))
                     && (!self.planets.iter().any(|p| !p.resources.is_empty())
                         || assign_planets(&self.planets, planets, level))
             }

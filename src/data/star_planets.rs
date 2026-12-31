@@ -4,9 +4,10 @@ use std::rc::Rc;
 use crate::data::game_desc::GameDesc;
 
 use super::enums::{SpectrType, StarType, VeinType};
-use super::planet::Planet;
+use super::planet::{Planet, VeinLimit};
 use super::random::DspRandom;
 use super::star::Star;
+use super::theme_proto::VEIN_TYPES;
 use serde::Serialize;
 
 pub fn serialize_planets<S>(
@@ -158,12 +159,6 @@ impl<'a> StarWithPlanets<'a> {
     }
 
     pub fn get_max_vein(&self, vein_type: &VeinType) -> f32 {
-        if self.star.is_birth() && matches!(vein_type, VeinType::Iron | VeinType::Copper) {
-            if !self.is_safe() {
-                self.load_planets();
-            }
-            return f32::INFINITY;
-        }
         if vein_type == &VeinType::Mag
             && self.star.star_type != StarType::BlackHole
             && self.star.star_type != StarType::NeutronStar
@@ -173,15 +168,25 @@ impl<'a> StarWithPlanets<'a> {
             }
             return 0.0;
         }
-        let mut bound: i64 = 0;
+        let mut limit = VeinLimit::default();
         for planet in self.get_planets() {
-            if !planet.can_have_vein(vein_type) {
-                continue;
+            if planet.can_have_vein(vein_type) {
+                limit += planet.get_vein_limit(vein_type);
             }
-            bound += planet.get_max_vein(vein_type);
         }
         self.mark_safe();
-        bound as f32
+        // Not less after rounding.
+        (limit.amount() as f32).next_up()
+    }
+
+    /// The same for all vein types; the index is the type. Planets must have
+    /// been loaded.
+    pub fn get_max_veins(&self) -> [f64; VEIN_TYPES] {
+        let mut limits = [VeinLimit::default(); VEIN_TYPES];
+        for planet in self.get_planets() {
+            planet.add_vein_limits(&mut limits);
+        }
+        limits.map(|limit| limit.amount())
     }
 
     pub fn get_planets(&self) -> &Vec<Planet<'a>> {

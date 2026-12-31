@@ -1,3 +1,4 @@
+use super::mathf;
 use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
 /// f32-based 3D vector, used for birth point generation
@@ -85,10 +86,10 @@ impl VectorF3 {
 
     pub fn slerp(lhs: &VectorF3, rhs: &VectorF3, percent: f32) -> VectorF3 {
         let dot = VectorF3::dot(lhs, rhs).clamp(-1.0, 1.0);
-        let theta = dot.acos() * percent;
+        let theta = mathf::acos(dot) * percent;
         let mut relative_vec = rhs - &(lhs * dot);
         relative_vec.normalize();
-        &(lhs * theta.cos()) + &(&relative_vec * theta.sin())
+        &(lhs * mathf::cos(theta)) + &(&relative_vec * mathf::sin(theta))
     }
 }
 

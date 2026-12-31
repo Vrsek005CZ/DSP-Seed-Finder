@@ -11,20 +11,40 @@ import {
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { makeAsker } from "./asker"
-import type { Query, SearchAnswer, SearchOrder } from "./core"
+import {
+    BLOCK,
+    BLOCKS,
+    Folder,
+    GameDesc,
+    Query,
+    SearchAnswer,
+    SearchOrder,
+    isPreparedFor,
+} from "./core"
 import { MAX_SEED, starKind } from "./galaxy"
 import type { StarKind } from "./game"
 import { problems } from "./limits"
 import { Card, raw, rawList, sceneOf, state } from "./model"
+import { SearchThread, startThread } from "./native"
+import {
+    building,
+    buildingRate,
+    buildingTime,
+    folder,
+    lose,
+    place,
+    ready,
+    unlock,
+    want,
+} from "./prepared"
 import { queryOf } from "./query"
-import SearchWorker from "./search.worker?worker"
 
 export const ALL_SEEDS = MAX_SEED + 1
 /** It stops after so many finds: more of them would only be a sign that the
  *  cards ask for too little. */
 export const ENOUGH = 500
-/** How long one thread works on a block of seeds, milliseconds. */
-const BLOCK_TIME = 120
+/** How long one thread works on an order, milliseconds. */
+const ORDER_TIME = 120
 const STORAGE_KEY = "dsp-seed-finder-search"
 const THREADS_KEY = "dsp-seed-finder-threads"
 
@@ -143,10 +163,23 @@ const [run, setRun] = createSignal<Run | null>(old.run)
 const [found, setFound] = createSignal<number[]>(old.found)
 const [searching, setSearching] = createSignal(false)
 const [broken, setBroken] = createSignal(false)
-/** Seeds per second; 0 = not known. */
-const [speed, setSpeed] = createSignal(0)
-export { run, found, searching, broken, speed }
+/** All threads wait for a file that is being prepared. */
+const [waiting, setWaiting] = createSignal(false)
+interface Pace {
+    /** Seeds per second. */
+    rate: number
+    /** With prepared answers? */
+    prepared: boolean
+}
+/** null = not known. */
+const [pace, setPace] = createSignal<Pace | null>(null)
+export { run, found, searching, broken, waiting }
+export const speed = () => (waiting() ? 0 : (pace()?.rate ?? 0))
 let limit = old.limit
+
+/** Can the search use the file with this seed? */
+const isPrepared = (game: GameDesc, seed: number) =>
+    isPreparedFor(game) && !!ready()[Math.floor(seed / BLOCK)]
 
 /** The finds belong to the cards as they are now. */
 export const upToDate = () => run()?.key === key()
@@ -168,9 +201,17 @@ let stop = () => {}
 /** It can go on later from the same place. */
 export const pause = () => stop()
 
+/** The browser has already asked about the folder with prepared answers. */
+let hasAsked = false
+
 /** Starts, or goes on when the cards are still the same. */
 export function search(fromStart = false) {
     if (searching() || blocked()) return
+    if (place() === "locked" && !hasAsked && isPreparedFor(query().game)) {
+        hasAsked = true
+        void unlock().then(() => search(fromStart))
+        return
+    }
     if (fromStart || !upToDate()) {
         limit = ENOUGH
         batch(() => {
@@ -185,20 +226,26 @@ export function search(fromStart = false) {
 }
 
 function work(r: Run) {
-    const crew: Worker[] = []
+    const crew: SearchThread[] = []
     const answers = new Map<number, SearchAnswer>()
+    /** All seeds before this one have been checked. */
     let next = r.next
-    /** The first seed that nobody has got yet. */
-    let free = next
+    /** What nobody has got yet. */
+    const left = [{ first: next, end: ALL_SEEDS }]
+    /** Threads that wait for a file. */
+    const idle = new Set<() => void>()
     let finds: number[] = []
     let shown = 0
     let saved = performance.now()
-    /** Where it was at what time, for the last few seconds. */
+    /** Where it was at what time, for the last few seconds; only while it goes
+     *  in the same way. */
     let marks: [time: number, seed: number][] = []
+    let prepared = false
+    let dispose = () => {}
     batch(() => {
         setSearching(true)
         setBroken(false)
-        setSpeed(0)
+        setPace(null)
     })
 
     function show(now = performance.now()) {
@@ -206,8 +253,10 @@ function work(r: Run) {
         marks = marks.filter(([time]) => now - time < 6000)
         const from = marks[0]
         batch(() => {
-            if (from && now - from[0] > 400)
-                setSpeed(((next - from[1]) / (now - from[0])) * 1000)
+            if (from && now - from[0] > 400) {
+                const rate = ((next - from[1]) / (now - from[0])) * 1000
+                setPace({ rate, prepared })
+            }
             setRun({ ...r, next })
             if (finds.length) setFound((all) => [...all, ...finds])
             finds = []
@@ -220,24 +269,27 @@ function work(r: Run) {
     function end(failed = false) {
         for (const w of crew) w.terminate()
         stop = () => {}
-        const first = marks[0]
+        dispose()
+        const usual = marks.length > 8 && !prepared
         show()
         // Remembered for the next estimate; the first moments do not count.
-        const one = sample()
-        if (first && speed() && one?.key === r.key && marks.length > 8)
+        const alone = sample()?.key === r.key ? sample()!.rates.usual : 0
+        if (usual && alone && pace() && !building())
             setPower({
                 threads: crew.length,
-                gain: Math.min(crew.length, Math.max(1, speed() / one.rate)),
+                gain: Math.min(crew.length, Math.max(1, pace()!.rate / alone)),
             })
         batch(() => {
             setSearching(false)
+            setWaiting(false)
             setBroken(failed)
         })
+        want(0)
         save()
     }
     function take(a: SearchAnswer) {
         answers.set(a.first, a)
-        // Blocks do not come back in the order in which they were given out.
+        // Answers do not come in the order in which the seeds were given out.
         for (let b = answers.get(next); b; b = answers.get(next)) {
             answers.delete(next)
             const room = limit - found().length - finds.length
@@ -250,6 +302,10 @@ function work(r: Run) {
             next += b.count
         }
         const now = performance.now()
+        if (isPrepared(r.query.game, next) !== prepared) {
+            prepared = !prepared
+            marks = []
+        }
         if (now - (marks.at(-1)?.[0] ?? 0) > 100) marks.push([now, next])
         if (next >= ALL_SEEDS) return end()
         // The first find is shown at once.
@@ -257,33 +313,87 @@ function work(r: Run) {
             show(now)
     }
 
-    stop = () => end()
-    for (let i = 0; i < threads(); i++) {
-        const w = new SearchWorker()
-        let size = 50
-        const give = () => {
-            const count = Math.min(size, ALL_SEEDS - free)
-            if (count <= 0) return
-            order(w, { first: free, count })
-            free += count
+    /** An order for a thread; null = there is nothing to do now. */
+    function pick(size: { usual: number; prepared: number }) {
+        const range = left[0]
+        if (!range) return null
+        const { first } = range
+        const block = Math.floor(first / BLOCK)
+        const prepared = isPrepared(r.query.game, first)
+        if (!prepared && isWorthWaiting()) {
+            want(block)
+            return null
         }
-        w.onmessage = (e: MessageEvent<SearchAnswer | null>) => {
+        const count = Math.min(
+            prepared ? size.prepared : size.usual,
+            range.end - first,
+            (block + 1) * BLOCK - first,
+        )
+        range.first += count
+        if (range.first === range.end) left.shift()
+        return { first, count, prepared }
+    }
+    function start() {
+        const w = startThread()
+        const size = { usual: 50, prepared: 2000 }
+        let last: ReturnType<typeof pick> = null
+        const give = () => {
+            last = pick(size)
+            if (last) order(w, last)
+            else idle.add(give)
+        }
+        w.onmessage = (e) => {
             const a = e.data
             if (!a) return end(true)
-            const better = (a.count * BLOCK_TIME) / Math.max(1, a.took)
-            size = Math.ceil(
-                Math.min(20_000, 4 * size, Math.max(size / 4, 5, better)),
-            )
-            take(a)
-            if (searching()) give()
+            if (a.lost) {
+                // Once more without the file.
+                lose(Math.floor(a.first / BLOCK))
+                left.push({ first: a.first, end: a.first + a.count })
+                left.sort((a, b) => a.first - b.first)
+            } else {
+                const kind = last?.prepared ? "prepared" : "usual"
+                const better = (a.count * ORDER_TIME) / Math.max(1, a.took)
+                size[kind] = Math.ceil(
+                    Math.min(
+                        kind === "usual" ? 20_000 : BLOCK,
+                        4 * size[kind],
+                        Math.max(size[kind] / 4, 5, better),
+                    ),
+                )
+                take(a)
+            }
+            if (!searching()) return
+            give()
+            setWaiting(idle.size === crew.length)
         }
         w.onerror = () => end(true)
         crew.push(w)
         order(w, r.query)
+        const files = folder()
+        if (files) order(w, { folder: files })
         give()
     }
+
+    stop = () => end()
+    createRoot((end) => {
+        dispose = end
+        const wake = () => {
+            const all = [...idle]
+            idle.clear()
+            for (const give of all) give()
+            setWaiting(idle.size === crew.length)
+        }
+        createEffect(on([ready, building], wake, { defer: true }))
+        // The folder may be chosen only now.
+        const tell = (files: Folder | null) => {
+            if (files) for (const w of crew) order(w, { folder: files })
+        }
+        createEffect(on(folder, tell, { defer: true }))
+    })
+    for (let i = 0; i < threads(); i++) start()
+    setWaiting(idle.size === crew.length)
 }
-const order = (w: Worker, what: SearchOrder) => w.postMessage(what)
+const order = (w: SearchThread, what: SearchOrder) => w.postMessage(what)
 
 // ---------- systems of the found galaxies ----------
 
@@ -321,10 +431,16 @@ export async function loadSystems(seed: number) {
 
 interface Sample {
     key: string
+    /** See `sampled`. */
+    about: string
     seeds: number
     hits: number
-    /** Seeds per second on one thread. */
-    rate: number
+    /** Seeds per second on one thread; 0 = not known. */
+    rates: Rates
+}
+interface Rates {
+    usual: number
+    prepared: number
 }
 const [sample, setSample] = createSignal<Sample | null>(null)
 /** Milliseconds: wait for the next change, then try random seeds for so long;
@@ -333,36 +449,99 @@ const WAIT = 500
 const LEAST = 700
 const MOST = 2500
 const ENOUGH_HITS = 12
+/** Enough to find out only how fast it goes. */
+const SHORT = 250
+
+const files = createRoot(() =>
+    createMemo(() => {
+        const count = isPreparedFor(query().game)
+            ? ready().filter(Boolean).length
+            : 0
+        return !count ? "none" : count < BLOCKS ? "some" : "all"
+    }),
+)
+
+/** What a sample has to be about. */
+const sampled = createRoot(() => createMemo(() => `${key()} ${files()}`))
 
 function trySome(wanted: Query, key: string) {
-    const w = new SearchWorker()
-    let [seeds, hits, took] = [0, 0, 0]
-    let size = 40
-    const give = () =>
-        order(w, {
-            // From many places, so that the guess is good.
-            first: Math.floor(Math.random() * (ALL_SEEDS - size)),
-            count: size,
-        })
-    w.onmessage = (e: MessageEvent<SearchAnswer | null>) => {
+    const w = startThread()
+    const about = sampled()
+    const seen = { seeds: 0, hits: 0 }
+    const last = untrack(sample)
+    const usual = last?.key === key ? last.rates.usual : 0
+    const rates: Rates = { usual, prepared: 0 }
+    /** Ready files. They say more about how rare it is, but if some are missing,
+     *  the usual speed is needed too. */
+    const some =
+        files() === "none" ? [] : ready().flatMap((r, i) => (r ? i : []))
+    let kind: keyof Rates =
+        some.length && (usual || files() === "all") ? "prepared" : "usual"
+    let [size, seeds, took] = [0, 0, 0]
+    /** What is left of the last file; no seed is tried twice. */
+    let left = { first: 0, end: 0 }
+
+    const random = (n: number) => Math.floor(Math.random() * n)
+    function begin() {
+        ;[size, seeds, took] = [kind === "usual" ? 40 : 2000, 0, 0]
+    }
+    /** Seeds from many places, so that the guess is good; null = that is all. */
+    function pick() {
+        if (kind === "usual")
+            return { first: random(ALL_SEEDS - size), count: size }
+        if (left.first === left.end) {
+            const [block] = some.splice(random(some.length), 1)
+            if (block === undefined) return null
+            left = { first: block * BLOCK, end: (block + 1) * BLOCK }
+        }
+        const { first, end } = left
+        const count = Math.min(size, end - first)
+        left.first += count
+        return { first, count }
+    }
+    function give() {
+        const seeds = pick()
+        if (seeds) order(w, { ...seeds, prepared: kind === "prepared" })
+        else end()
+    }
+    function tell() {
+        const rate = (seeds / Math.max(1, took)) * 1000
+        rates[kind] = rate * company()
+        setSample({ key, about, ...seen, rates: { ...rates } })
+    }
+    function end() {
+        if (seeds) tell()
+        w.terminate()
+    }
+    w.onmessage = (e) => {
         const a = e.data
         if (!a) return w.terminate()
+        if (a.lost) {
+            lose(Math.floor(a.first / BLOCK))
+            left = { first: 0, end: 0 }
+            return give()
+        }
         seeds += a.count
-        hits += a.seeds.length
         took += a.took
-        size = Math.ceil(
-            Math.min(
-                4 * size,
-                Math.max(5, (a.count * 60) / Math.max(1, a.took)),
-            ),
-        )
-        if (took > 150)
-            setSample({ key, seeds, hits, rate: (seeds / took) * 1000 })
-        if (took > MOST || (took > LEAST && hits >= ENOUGH_HITS)) w.terminate()
-        else give()
+        seen.seeds += a.count
+        seen.hits += a.seeds.length
+        const better = (a.count * 60) / Math.max(1, a.took)
+        size = Math.ceil(Math.min(BLOCK, 4 * size, Math.max(5, better)))
+        if (took > 150) tell()
+        if (kind === "usual" && some.length) {
+            if (took > SHORT) {
+                kind = "prepared"
+                begin()
+            }
+        } else if (took > MOST || (took > LEAST && seen.hits >= ENOUGH_HITS))
+            return end()
+        give()
     }
     w.onerror = () => w.terminate()
     order(w, wanted)
+    const from = folder()
+    if (from) order(w, { folder: from })
+    begin()
     give()
     return () => w.terminate()
 }
@@ -372,8 +551,8 @@ export interface Odds {
     one: number | null
     /** So many seeds have been tried. */
     tried: number
-    /** Seconds for all seeds that are left. */
-    seconds: number
+    /** Seconds for all seeds that are left; null = not known yet. */
+    seconds: number | null
 }
 /** null = not known yet. */
 export function odds(): Odds | null {
@@ -382,13 +561,45 @@ export function odds(): Odds | null {
     // What the search has already seen says more than a few random seeds.
     const tried = (s?.seeds ?? 0) + (r?.next ?? 0)
     const hits = (s?.hits ?? 0) + (r ? found().length : 0)
-    const rate = (searching() && speed()) || (s ? s.rate * gain() : 0)
-    if (!tried || !rate) return null
-    return {
-        one: hits ? tried / hits : null,
-        tried,
-        seconds: (ALL_SEEDS - (r?.next ?? 0)) / rate,
+    if (!tried) return null
+    const seconds = timeFrom(r?.next ?? 0)
+    const one = hits ? tried / hits : null
+    return { one, tried: Math.min(tried, ALL_SEEDS), seconds }
+}
+/** The search and the preparing of files share the processor. */
+const company = () => (building() ? 2 : 1)
+/** Seeds per second as it goes now, or as it would go; 0 = not known. */
+function rateOf(kind: keyof Rates) {
+    const now = searching() ? pace() : null
+    if (now?.prepared === (kind === "prepared")) return now.rate
+    const s = sample()
+    return s?.key === key() ? (s.rates[kind] * gain()) / company() : 0
+}
+/** To prepare a file takes about as long as a slow search does without it, so it
+ *  waits for the file. A quick search goes on along with the preparing. */
+function isWorthWaiting() {
+    if (!building() || !isPreparedFor(query().game)) return false
+    const usual = rateOf("usual")
+    // Files would be ready sooner if the search did not run now.
+    const isRunning = searching() && pace()?.prepared === false
+    return !!usual && usual < buildingRate() * (isRunning ? 2 : 1)
+}
+
+/** Seconds for all seeds from this one on. */
+function timeFrom(next: number): number | null {
+    const game = query().game
+    const left = { usual: 0, prepared: 0 }
+    for (let first = next; first < ALL_SEEDS; ) {
+        const end = (Math.floor(first / BLOCK) + 1) * BLOCK
+        left[isPrepared(game, first) ? "prepared" : "usual"] += end - first
+        first = end
     }
+    const time = (kind: keyof Rates) =>
+        !left[kind] ? 0 : rateOf(kind) ? left[kind] / rateOf(kind) : null
+    const wait = left.usual > 0 && isWorthWaiting()
+    const usual = wait ? buildingTime() : time("usual")
+    const prepared = time("prepared")
+    return usual === null || prepared === null ? null : usual + prepared
 }
 
 createRoot(() => {
@@ -397,8 +608,9 @@ createRoot(() => {
     createEffect(() => {
         const wanted = query()
         const k = key()
+        const about = sampled()
         if (blocked() || searching()) return
-        if (untrack(sample)?.key === k) return
+        if (untrack(sample)?.about === about) return
         let end = () => {}
         const timer = setTimeout(() => (end = trySome(wanted, k)), WAIT)
         onCleanup(() => {

@@ -12,8 +12,8 @@
         "build:web": "vite build",
         "build:browser:dev": "wasm-pack build --target web --dev",
         "build:browser": "wasm-pack build --target web",
-        "build:native": "cargo build --release",
-        "build": "npm run build:browser && npm run build:native && npm run build:web"
+        "build:native": "vite build --mode program && cargo build --release --features program",
+        "build": "npm run build:browser && npm run build:web"
     },
     "dependencies": {
         "@floating-ui/dom": "^1.7.6",
