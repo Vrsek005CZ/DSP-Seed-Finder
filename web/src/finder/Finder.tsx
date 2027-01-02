@@ -77,12 +77,11 @@ import {
     Stepper,
     useWidth,
 } from "./controls"
-import type { CardMatch } from "./core"
-import { choose, galaxy, matches } from "./galaxy"
+import { AveragesHelp, AveragesPage } from "./AveragesPage"
 import { GalaxyPage, StarPanel } from "./GalaxyPage"
 import { found, isImpossible, run } from "./search"
 import { openSearch } from "./finds"
-import { ResultsPage, SearchBox, SearchPanel } from "./Results"
+import { ResultsPage, SearchBox, SearchPanel, SearchedPanel } from "./Results"
 import { MessageBar, SaveBox, SavedHelp, SavedPage } from "./Saved"
 import { Sky } from "./Sky"
 import { PlanetPicture, StarPicture, SystemDrawing } from "./SystemDrawing"
@@ -99,6 +98,7 @@ import {
     setPage,
     whyNotAdd,
 } from "./library"
+import { setZoom, useZoom, zoom } from "./zoom"
 
 // ---------- what can be chosen ----------
 
@@ -255,32 +255,7 @@ const AddSystem: Component = () => (
     </Menu>
 )
 
-/** Where in the shown galaxy the system of a card is. */
-const FoundHere: Component<{ match: CardMatch }> = (props) => {
-    const MOST = 3
-    // Its own system first, then others that would do as well.
-    const stars = () => [...new Set([...props.match.taken, ...props.match.all])]
-    return (
-        <p class="cd-at">
-            <Show when={stars().length} fallback={t().left.notHere}>
-                <For each={stars().slice(0, MOST)}>
-                    {(i) => (
-                        <button type="button" onClick={() => choose(i)}>
-                            {galaxy()?.stars[i]?.name}
-                        </button>
-                    )}
-                </For>
-                <Show when={stars().length > MOST}>
-                    <span>{t().left.andMore(stars().length - MOST)}</span>
-                </Show>
-            </Show>
-        </p>
-    )
-}
-
 const CardItem: Component<{ card: Card }> = (props) => {
-    const here = () =>
-        matches()?.[state.cards.findIndex((c) => c.id === props.card.id)]
     const v = () => props.card.variants[0]!
     const keys = () => [
         ...new Set([
@@ -293,20 +268,15 @@ const CardItem: Component<{ card: Card }> = (props) => {
         <li
             class="cd"
             classList={{
-                on: page() === "cards" && state.card === props.card.id,
+                on: state.card === props.card.id,
                 bad: bad(),
             }}
         >
             <button
                 type="button"
                 class="cd-open"
-                aria-current={
-                    page() === "cards" && state.card === props.card.id
-                }
-                onClick={() => {
-                    openCard(props.card.id)
-                    setPage("cards")
-                }}
+                aria-current={state.card === props.card.id}
+                onClick={() => openCard(props.card.id)}
             >
                 <span class="cd-t">
                     <b>
@@ -359,9 +329,6 @@ const CardItem: Component<{ card: Card }> = (props) => {
                     </Show>
                 </span>
             </button>
-            <Show when={page() === "galaxy" && here()}>
-                {(m) => <FoundHere match={m()} />}
-            </Show>
             <button
                 type="button"
                 class="fx-x"
@@ -372,6 +339,9 @@ const CardItem: Component<{ card: Card }> = (props) => {
         </li>
     )
 }
+
+/** Is there a panel on the left? */
+const hasLeft = () => page() === "cards" || (page() === "results" && !!run())
 
 const Left: Component = () => (
     <aside class="fx-left">
@@ -1078,6 +1048,8 @@ export const Finder: Component = () => {
         JSON.stringify(state)
         save()
     })
+    let middle!: HTMLElement
+    useZoom(() => middle)
     return (
         <>
             <Sky />
@@ -1129,6 +1101,16 @@ export const Finder: Component = () => {
                         onClick={() => setPage("saved")}
                     >
                         {t().top.saved}
+                    </button>
+                    <button
+                        type="button"
+                        classList={{ on: page() === "averages" }}
+                        aria-current={
+                            page() === "averages" ? "page" : undefined
+                        }
+                        onClick={() => setPage("averages")}
+                    >
+                        {t().top.averages}
                     </button>
                 </nav>
                 <label>
@@ -1184,49 +1166,83 @@ export const Finder: Component = () => {
                     </label>
                 </Show>
             </header>
-            <main class="fx-shell" classList={{ galaxy: page() === "galaxy" }}>
-                <Left />
-                <section class="fx-mid">
+            <main
+                class="fx-shell"
+                classList={{
+                    galaxy: page() === "galaxy",
+                    bare: !hasLeft(),
+                }}
+            >
+                <Show when={page() === "cards"}>
+                    <Left />
+                </Show>
+                <Show when={page() === "results" && run()}>
+                    <SearchedPanel />
+                </Show>
+                <section class="fx-mid" ref={middle}>
                     <GalaxyPage />
-                    <Show when={page() === "results"}>
-                        <ResultsPage />
-                    </Show>
-                    <Show when={page() === "saved"}>
-                        <SavedPage onShow={openSearch} />
-                    </Show>
-                    <Show when={page() === "cards"}>
-                        <Show
-                            when={currentCard()}
-                            keyed
-                            fallback={
-                                <div class="fx-empty">
-                                    <h1>{t().left.emptyTitle}</h1>
-                                    <p>{t().left.empty}</p>
-                                    <AddSystem />
-                                    <Show when={library().galaxies.length}>
-                                        <button
-                                            type="button"
-                                            class="fx-link"
-                                            onClick={() => setPage("saved")}
-                                        >
-                                            {t().left.openSaved}
-                                        </button>
-                                    </Show>
-                                </div>
-                            }
-                        >
-                            {(c) => (
-                                <Show when={c.variants[state.variant]}>
-                                    {(v) => <Editor card={c} spec={v()} />}
-                                </Show>
-                            )}
+                    <div
+                        class="fx-page"
+                        hidden={page() === "galaxy"}
+                        style={{ zoom: zoom() }}
+                    >
+                        <Show when={page() === "results"}>
+                            <ResultsPage />
                         </Show>
+                        <Show when={page() === "saved"}>
+                            <SavedPage onShow={openSearch} />
+                        </Show>
+                        <Show when={page() === "averages"}>
+                            <AveragesPage />
+                        </Show>
+                        <Show when={page() === "cards"}>
+                            <Show
+                                when={currentCard()}
+                                keyed
+                                fallback={
+                                    <div class="fx-empty">
+                                        <h1>{t().left.emptyTitle}</h1>
+                                        <p>{t().left.empty}</p>
+                                        <AddSystem />
+                                        <Show when={library().galaxies.length}>
+                                            <button
+                                                type="button"
+                                                class="fx-link"
+                                                onClick={() => setPage("saved")}
+                                            >
+                                                {t().left.openSaved}
+                                            </button>
+                                        </Show>
+                                    </div>
+                                }
+                            >
+                                {(c) => (
+                                    <Show when={c.variants[state.variant]}>
+                                        {(v) => <Editor card={c} spec={v()} />}
+                                    </Show>
+                                )}
+                            </Show>
+                        </Show>
+                    </div>
+                    <Show when={page() !== "galaxy" && zoom() !== 1}>
+                        <button
+                            type="button"
+                            class="fx-zoom num"
+                            aria-label={t().zoom.reset}
+                            data-tip={t().zoom.reset}
+                            onClick={() => setZoom(1)}
+                        >
+                            {t().zoom.now(zoom() * 100)}
+                        </button>
                     </Show>
                 </section>
                 <aside class="fx-right">
                     <div class="fx-scroll">
                         <Show when={page() === "saved"}>
                             <SavedHelp />
+                        </Show>
+                        <Show when={page() === "averages"}>
+                            <AveragesHelp />
                         </Show>
                         <Show when={page() === "results"}>
                             <SearchPanel />

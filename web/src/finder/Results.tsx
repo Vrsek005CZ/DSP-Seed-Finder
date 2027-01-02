@@ -3,6 +3,7 @@ import {
     Component,
     For,
     Show,
+    batch,
     createEffect,
     createMemo,
     createSignal,
@@ -10,14 +11,16 @@ import {
     onCleanup,
     onMount,
 } from "solid-js"
+import { CompareBar, ComparePanel, SystemFacts, Values } from "./ComparePanel"
 import {
-    CompareBar,
-    ComparePanel,
-    SystemFacts,
-    Values,
-    isDetailed,
-} from "./ComparePanel"
-import { isTooMany, ordered } from "./compare"
+    chosen,
+    isBeside,
+    isPicked,
+    isTooMany,
+    ordered,
+    showsFacts,
+    showsResources,
+} from "./compare"
 import { Btn, Check, Head, Menu, Stepper } from "./controls"
 import { isPreparedFor } from "./core"
 import { FastSearch } from "./FastSearch"
@@ -28,13 +31,21 @@ import {
     exportTable,
     nameForSearch,
     saveSearch,
+    setupOfRun,
     whyNotKept,
 } from "./finds"
 import { MapStar, choose, seed, setSeed } from "./galaxy"
 import { canKeep } from "./keeper"
 import { t } from "./lang"
-import { page, setPage } from "./library"
-import { setState } from "./model"
+import { packSetup, replaceCards, setPage, showSetup } from "./library"
+import {
+    INFINITE,
+    Setup,
+    cardName,
+    readSetup,
+    sentence,
+    setState,
+} from "./model"
 import { place, readyCount } from "./prepared"
 import {
     ENOUGH,
@@ -74,7 +85,7 @@ import {
     readTyped,
 } from "./seeds"
 import { SaveBox } from "./Saved"
-import { StarPicture } from "./SystemDrawing"
+import { StarPicture, SystemDrawing } from "./SystemDrawing"
 
 const whyNoSearch = () => {
     const why = blocked()
@@ -97,7 +108,7 @@ export function chooseFound(n: number) {
     openAt = null
 }
 
-// ---------- left, under the cards ----------
+// ---------- left: the search under the cards ----------
 
 const Bar: Component = () => (
     <div class="sr-bar" aria-hidden="true">
@@ -166,6 +177,19 @@ const RangeBox: Component = () => (
     </div>
 )
 
+const StopsCheck: Component = () => (
+    <div class="sr-stops">
+        <Check text={t().search.stops(ENOUGH)} on={stops()} set={setStops} />
+    </div>
+)
+const PauseButton: Component = () => (
+    <button type="button" class="hot" onClick={pause}>
+        <b>{t().search.stop}</b>
+        <span>{t().search.brief(found().length, share())}</span>
+        <Bar />
+    </button>
+)
+
 export const SearchBox: Component = () => {
     const isBegunNow = () => upToDate() && isBegun()
     return (
@@ -200,31 +224,14 @@ export const SearchBox: Component = () => {
                         </>
                     )}
                 </Show>
-                <Show
-                    when={!blocked() && canBeFaster() && page() !== "results"}
-                >
+                <Show when={!blocked() && canBeFaster()}>
                     <button type="button" onClick={() => setPage("results")}>
                         {t().search.faster}
                     </button>
                 </Show>
             </div>
-            <div class="sr-stops">
-                <Check
-                    text={t().search.stops(ENOUGH)}
-                    on={stops()}
-                    set={setStops}
-                />
-            </div>
-            <Show
-                when={!searching()}
-                fallback={
-                    <button type="button" class="hot" onClick={pause}>
-                        <b>{t().search.stop}</b>
-                        <span>{t().search.brief(found().length, share())}</span>
-                        <Bar />
-                    </button>
-                }
-            >
+            <StopsCheck />
+            <Show when={!searching()} fallback={<PauseButton />}>
                 <Btn
                     class="hot"
                     name={t().search.start}
@@ -254,6 +261,125 @@ export const SearchBox: Component = () => {
                 </Btn>
             </Show>
         </div>
+    )
+}
+
+// ---------- left: what the results were searched for ----------
+
+/** Opens the cards of the results, also when there are other ones now. */
+function change(setup: Setup) {
+    if (!upToDate()) {
+        const [r, before] = [runRange(), range()]
+        replaceCards(
+            t().search.putBack,
+            () =>
+                batch(() => {
+                    showSetup(packSetup(setup), "")
+                    setRange(r)
+                }),
+            () => setRange(before),
+        )
+    }
+    setPage("cards")
+}
+
+export const SearchedPanel: Component = () => {
+    const setup = createMemo(() => {
+        const packed = setupOfRun()
+        return packed && readSetup(packed)
+    })
+    const game = () => run()!.query.game
+    const canGoOn = () => upToDate() && !isOver()
+    const Fact: Component<{ name: string; value: string }> = (props) => (
+        <div>
+            <dt>{props.name}</dt>
+            <dd class="num">{props.value}</dd>
+        </div>
+    )
+    return (
+        <aside class="fx-left">
+            <div class="fx-scroll">
+                <Head title={t().search.searched}>
+                    <Show when={setup()}>
+                        {(s) => (
+                            <button
+                                type="button"
+                                data-tip={t().search.changeTip}
+                                onClick={() => change(s())}
+                            >
+                                {t().search.change}
+                            </button>
+                        )}
+                    </Show>
+                </Head>
+                <dl class="sd-facts">
+                    <Fact
+                        name={t().search.range.label}
+                        value={t().search.between(rangeOrAll(runRange()))}
+                    />
+                    <Fact
+                        name={t().top.stars}
+                        value={String(game().starCount)}
+                    />
+                    <Fact
+                        name={t().top.resources}
+                        value={
+                            game().resourceMultiplier === INFINITE
+                                ? t().top.infinite
+                                : `${game().resourceMultiplier}×`
+                        }
+                    />
+                </dl>
+                <Show
+                    when={setup()}
+                    fallback={<p class="fx-hint">{t().search.noCards}</p>}
+                >
+                    {(s) => (
+                        <ul class="cds">
+                            <For each={s().cards}>
+                                {(c) => (
+                                    <li class="cd sd">
+                                        <b>{cardName(c, s().cards)}</b>
+                                        <For each={c.variants}>
+                                            {(v) => (
+                                                <div>
+                                                    <SystemDrawing
+                                                        card={c}
+                                                        spec={v}
+                                                        width={236}
+                                                        height={56}
+                                                    />
+                                                    <p>{sentence(c, v, s())}</p>
+                                                </div>
+                                            )}
+                                        </For>
+                                    </li>
+                                )}
+                            </For>
+                        </ul>
+                    )}
+                </Show>
+            </div>
+            <Show when={searching() || canGoOn()}>
+                <div class="fx-go sd-go">
+                    <StopsCheck />
+                    <Show when={!searching()} fallback={<PauseButton />}>
+                        <Btn
+                            class="hot"
+                            name={t().search.goOn}
+                            why={whyNoSearch()}
+                            onClick={() => search()}
+                        >
+                            <b>{t().search.goOn}</b>
+                            <span>
+                                {t().search.brief(found().length, share())}
+                            </span>
+                            <Bar />
+                        </Btn>
+                    </Show>
+                </div>
+            </Show>
+        </aside>
     )
 }
 
@@ -288,23 +414,27 @@ const Row: Component<{ seed: number }> = (props) => {
     })
     return (
         <li ref={row} classList={{ on: seed() === props.seed }}>
-            <button type="button" onClick={() => openFound(props.seed)}>
+            <button
+                type="button"
+                class="rs-l-b"
+                onClick={() => openFound(props.seed)}
+            >
                 <span class="rs-n num">
                     {props.seed}
                     <Values seed={props.seed} />
                 </span>
-                <span class="rs-a" classList={{ full: isDetailed() }}>
+                <span class="rs-a">
                     <For each={stars()}>
                         {(star) => (
-                            <Show
-                                when={isDetailed()}
-                                fallback={<System star={star} />}
+                            <span
+                                class="rs-y"
+                                classList={{
+                                    picked: isPicked(props.seed, star),
+                                }}
                             >
-                                <span class="rs-y">
-                                    <System star={star} />
-                                    <SystemFacts star={star} />
-                                </span>
-                            </Show>
+                                <System star={star} />
+                                <SystemFacts star={star} />
+                            </span>
                         )}
                     </For>
                     <Show when={stars() && distances(props.seed).length}>
@@ -491,7 +621,17 @@ export const ResultsPage: Component = () => {
                             </p>
                         }
                     >
-                        <ul class="rs-l">
+                        <ul
+                            class="rs-l"
+                            classList={{
+                                open: showsResources(),
+                                beside: isBeside(),
+                                wide:
+                                    showsResources() ||
+                                    showsFacts() ||
+                                    chosen().length > 0,
+                            }}
+                        >
                             <For each={ordered().slice(0, rows())}>
                                 {(n) => <Row seed={n} />}
                             </For>

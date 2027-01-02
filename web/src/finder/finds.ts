@@ -45,7 +45,8 @@ import { rangeOrAll } from "./seeds"
 
 /** The cards that the finds belong to; null = not known, because the search is
  *  from a version that did not remember them. */
-const setupOfRun = () => run()?.setup ?? (upToDate() ? packSetup(state) : null)
+export const setupOfRun = () =>
+    run()?.setup ?? (upToDate() ? packSetup(state) : null)
 /** Why the finds cannot be saved or exported, or null. */
 export const whyNotKept = () => (setupOfRun() ? null : t().search.noCards)
 
@@ -142,6 +143,10 @@ export const cardNames = (): string[] =>
     numbered(
         (setupOfRun()?.cards ?? []).map((c) => t().card.title(systemFacts(c))),
     )
+
+/** Can one galaxy have more found systems? */
+export const hasSeveral = () =>
+    (setupOfRun()?.cards ?? []).reduce((n, c) => n + c.count, 0) !== 1
 
 /** Whole numbers stay numbers. Others get their unit: how a fraction is written
  *  depends on the country, and "1.5" could end up as the first of May. */

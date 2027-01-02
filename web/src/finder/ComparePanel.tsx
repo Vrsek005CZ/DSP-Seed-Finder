@@ -1,6 +1,7 @@
 // Comparing the found galaxies: what to sort them by on the right, and what is
 // written at every system.
 import { Component, For, Show } from "solid-js"
+import { TABLE } from "./average"
 import {
     Attribute,
     STAR_FACTS,
@@ -8,6 +9,8 @@ import {
     attribute,
     chosen,
     deciding,
+    isBeside,
+    isGroup,
     isRelative,
     isTooMany,
     kindIn,
@@ -17,7 +20,8 @@ import {
     resourceIn,
     scope,
     setScope,
-    shortAmount,
+    shortText,
+    showBeside,
     showFacts,
     showRelative,
     showResources,
@@ -33,7 +37,7 @@ import {
     valueOfAll,
 } from "./compare"
 import { Btn, Check, Head, KindPicker, ResourcePicker } from "./controls"
-import { cardNames } from "./finds"
+import { cardNames, hasSeveral } from "./finds"
 import type { MapStar } from "./galaxy"
 import { RESOURCES, resourceInfo } from "./game"
 import { t } from "./lang"
@@ -104,25 +108,43 @@ export const ComparePanel: Component = () => {
                 </Show>
             </Head>
             <p class="fx-hint">{t().compare.hint}</p>
-            <Show when={cardNames().length > 1}>
+            <Show when={hasSeveral()}>
                 <label class="cp-in" data-tip={t().compare.scopeTip}>
                     {t().compare.scope}
                     <select
                         onChange={(e) => {
-                            const i = e.currentTarget.value
-                            setScope(i === "" ? null : Number(i))
+                            const who = e.currentTarget.value
+                            setScope(
+                                who === "most" || who === "least"
+                                    ? who
+                                    : who === ""
+                                      ? null
+                                      : Number(who),
+                            )
                         }}
                     >
                         <option value="" selected={scope() === null}>
                             {t().compare.everywhere}
                         </option>
-                        <For each={cardNames()}>
-                            {(name, i) => (
-                                <option value={i()} selected={scope() === i()}>
-                                    {name}
+                        <For each={["most", "least"] as const}>
+                            {(who) => (
+                                <option value={who} selected={scope() === who}>
+                                    {t().compare.only[who]}
                                 </option>
                             )}
                         </For>
+                        <Show when={cardNames().length > 1}>
+                            <For each={cardNames()}>
+                                {(name, i) => (
+                                    <option
+                                        value={i()}
+                                        selected={scope() === i()}
+                                    >
+                                        {name}
+                                    </option>
+                                )}
+                            </For>
+                        </Show>
                     </select>
                 </label>
             </Show>
@@ -196,6 +218,30 @@ export const CompareBar: Component = () => (
             set={showResources}
         />
         <Check text={t().compare.facts} on={showsFacts()} set={showFacts} />
+        <span class="cp-m" role="group" aria-label={t().compare.layout}>
+            <For each={[false, true]}>
+                {(beside) => (
+                    <button
+                        type="button"
+                        aria-pressed={isBeside() === beside}
+                        aria-label={t().compare.layouts[beside ? 1 : 0]}
+                        data-tip={t().compare.layouts[beside ? 1 : 0]}
+                        onClick={() => showBeside(beside)}
+                    >
+                        <svg width="18" height="14" viewBox="0 0 18 14">
+                            <Show
+                                when={beside}
+                                fallback={
+                                    <path d="M1 1h16v5h-16zM1 8h16v5h-16z" />
+                                }
+                            >
+                                <path d="M1 1h7v12h-7zM10 1h7v12h-7z" />
+                            </Show>
+                        </svg>
+                    </button>
+                )}
+            </For>
+        </span>
         <Show when={attribute()}>
             {(by) => (
                 <span>
@@ -210,34 +256,101 @@ export const CompareBar: Component = () => (
 
 // ---------- in the results ----------
 
-export const isDetailed = () =>
-    showsResources() || showsFacts() || chosen().length > 0
-
+/** Whose numbers are under the seed. */
+function whose(stars: MapStar[]): string {
+    const who = scope()
+    if (who === null) return t().compare.of.all
+    if (typeof who === "number") return cardNames()[who] ?? ""
+    return stars[0] ? t().compare.of[who](stars[0].name) : ""
+}
 /** What was chosen, for the whole galaxy. */
 export const Values: Component<{ seed: number }> = (props) => (
-    <Show when={deciding(props.seed)}>
-        {(stars) => (
-            <For each={chosen()}>
-                {(a) => (
-                    <small
-                        classList={{ on: a === attribute() }}
-                        data-tip={tipOf(a, stars())}
-                    >
-                        {shownAs(a, valueOfAll(stars(), a))}{" "}
-                        <span>{nameOf(a)}</span>
-                    </small>
-                )}
-            </For>
-        )}
+    <Show when={deciding(props.seed, "total")}>
+        <For each={chosen()}>
+            {(a, i) => {
+                const stars = () => deciding(props.seed, a)!
+                /** Not again for what belongs to the same system. */
+                const owner = () => {
+                    const own = hasSeveral() ? whose(stars()) : ""
+                    const above =
+                        i() && deciding(props.seed, chosen()[i() - 1]!)
+                    return above && whose(above) === own ? "" : own
+                }
+                return (
+                    <>
+                        <Show when={owner()}>
+                            <small class="rs-of">{owner()}</small>
+                        </Show>
+                        <small
+                            classList={{ on: a === attribute() }}
+                            data-tip={tipOf(a, stars())}
+                        >
+                            {shownAs(a, valueOfAll(stars(), a))}{" "}
+                            <span>{nameOf(a)}</span>
+                        </small>
+                    </>
+                )
+            }}
+        </For>
     </Show>
 )
 
-/** Resources in two rows, each always in the same place: ores and gases, rare
- *  ones and oceans. */
-const PLACES = [
-    ["common", "gas"],
-    ["rare", "ocean"],
-].flatMap((row) => RESOURCES.filter((r) => row.includes(r.group)))
+/** What was sorted by or pinned stands out. */
+const marks = (a: Attribute, n: number) => ({
+    no: !n,
+    on: attribute() === a,
+    kept: pinned().includes(a),
+})
+const Total: Component<{ of: Attribute; star: MapStar }> = (props) => {
+    const n = () => valueOf(props.star, props.of)
+    return (
+        <b
+            class="num"
+            classList={marks(props.of, n())}
+            data-tip={tipOf(props.of, [props.star])}
+        >
+            {shortText(props.of, n())}
+        </b>
+    )
+}
+/** All resources, also those that are not there, each always in the same place. */
+const ResourceTable: Component<{ star: MapStar }> = (props) => (
+    <span class="cp-r">
+        <For each={TABLE}>
+            {({ sum, list }) => (
+                <>
+                    <span class="cp-l" classList={{ late: !sum }}>
+                        {sum
+                            ? t().compare.names[sum]
+                            : t().resourceGroups.ocean}
+                        <Show when={sum}>
+                            {(a) => <Total of={a()} star={props.star} />}
+                        </Show>
+                    </span>
+                    <For each={list}>
+                        {(r) => {
+                            const a = `has:${r.key}` as const
+                            const n = () => valueOf(props.star, a)
+                            return (
+                                <span
+                                    classList={marks(a, n())}
+                                    data-tip={
+                                        r.unit || !n()
+                                            ? tipOf(a, [props.star])
+                                            : t().compare.oceans(nameOf(a), n())
+                                    }
+                                >
+                                    <img src={r.icon} alt={nameOf(a)} />
+                                    <b class="num">{shortText(a, n())}</b>
+                                </span>
+                            )
+                        }}
+                    </For>
+                </>
+            )}
+        </For>
+    </span>
+)
 
 /** The distance is already next to the name, and the planets have pictures. */
 const FACTS = STAR_FACTS.filter(
@@ -247,12 +360,14 @@ const FACTS = STAR_FACTS.filter(
 export const SystemFacts: Component<{ star: MapStar }> = (props) => {
     /** With what was chosen, unless it is among the resources below. */
     const facts = () => {
-        const all = chosen().filter((a) => !showsResources() || !resourceIn(a))
+        const all = chosen().filter(
+            (a) => !showsResources() || !(resourceIn(a) || isGroup(a)),
+        )
         const others = FACTS.filter((a) => !all.includes(a))
         return showsFacts() ? [...all, ...others] : all
     }
     return (
-        <span class="cp-s">
+        <>
             <Show when={facts().length}>
                 <span class="cp-f">
                     <For each={facts()}>
@@ -294,38 +409,8 @@ export const SystemFacts: Component<{ star: MapStar }> = (props) => {
                 </span>
             </Show>
             <Show when={showsResources()}>
-                <span class="cp-r">
-                    <For each={PLACES}>
-                        {(r) => {
-                            const a = `has:${r.key}` as const
-                            const n = () => valueOf(props.star, a)
-                            return (
-                                <Show
-                                    when={n()}
-                                    fallback={<span class="empty" />}
-                                >
-                                    <span
-                                        classList={{
-                                            on: attribute() === a,
-                                            kept: pinned().includes(a),
-                                        }}
-                                        data-tip={
-                                            r.unit
-                                                ? tipOf(a, [props.star])
-                                                : `${nameOf(a)}: ${t().galaxy.ocean}`
-                                        }
-                                    >
-                                        <img src={r.icon} alt={nameOf(a)} />
-                                        <b class="num">
-                                            {shortAmount(r.key, n())}
-                                        </b>
-                                    </span>
-                                </Show>
-                            )
-                        }}
-                    </For>
-                </span>
+                <ResourceTable star={props.star} />
             </Show>
-        </span>
+        </>
     )
 }

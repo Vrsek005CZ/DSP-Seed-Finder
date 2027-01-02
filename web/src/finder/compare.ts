@@ -7,7 +7,14 @@ import {
     createSignal,
     on,
 } from "solid-js"
-import { GROUPS, Group, Sum, compared, piecesOf, timesAverage } from "./average"
+import {
+    GROUPS,
+    Group,
+    Sum,
+    compared,
+    piecesOf,
+    timesWhereItIs,
+} from "./average"
 import { MapStar, amountText } from "./galaxy"
 import {
     KindId,
@@ -41,7 +48,7 @@ export const SUMS: Sum[] = ["total", "ores", "rare", "gases"]
 export type Attribute = StarFact | Sum | `kind:${KindId}` | `has:${ResourceKey}`
 const isSum = (a: Attribute): a is Sum => SUMS.includes(a as Sum)
 /** Everything together makes sense only against an average system. */
-const isGroup = (a: Attribute): a is Group => isSum(a) && a !== "total"
+export const isGroup = (a: Attribute): a is Group => isSum(a) && a !== "total"
 const ATTRIBUTES: Attribute[] = [
     ...STAR_FACTS,
     ...SUMS,
@@ -113,7 +120,7 @@ const twoPlaces = (n: number) =>
 const isAmount = (key: ResourceKey | null): key is ResourceKey =>
     !!key && resourceInfo(key).unit !== null
 const times = (key: ResourceKey, n: number) =>
-    twoPlaces(timesAverage(key, n, resources()))
+    twoPlaces(timesWhereItIs(key, n, resources()))
 const piecesText = (a: Group, n: number) =>
     n ? amountText([GROUPS[a][0]!, n], isInfinite()) : t().galaxy.none
 /** Is it a number of pieces, or of something else that has no unit? */
@@ -126,6 +133,7 @@ export function textOf(a: Attribute, n: number): string {
     const key = resourceIn(a)
     if (key && resourceInfo(key).unit)
         return n ? amountText([key, n], isInfinite()) : t().galaxy.none
+    if (key && !n) return t().galaxy.none
     if (isSum(a)) return t().compare.times(twoPlaces(n))
     if (a === "luminosity") return t().compare.luminosity(+n.toFixed(3))
     if (a === "dyson") return t().galaxy.au(+n.toFixed(2))
@@ -133,7 +141,7 @@ export function textOf(a: Attribute, n: number): string {
     return String(n)
 }
 /** As it is written in the results: resources either as amounts, or compared with
- *  an average system. */
+ *  an average system that has them. */
 export function shownAs(a: Attribute, n: number): string {
     const key = resourceIn(a)
     return isAmount(key) && isRelative()
@@ -159,13 +167,17 @@ export function tipOf(a: Attribute, stars: MapStar[]): string {
         return `${nameOf(a)}: ${text}, ${against}`
     }
     const text = `${nameOf(a)}: ${textOf(a, n)}`
-    return n && isAmount(key) ? `${text}, ${timesAverage(times(key, n))}` : text
+    return n && isAmount(key)
+        ? `${text}, ${t().compare.timesWhereItIs(times(key, n))}`
+        : text
 }
-/** As short as it can be, for a place where there is a lot of them. */
-export function shortAmount(key: ResourceKey, n: number): string {
-    const { unit } = resourceInfo(key)
-    if (!unit) return ""
-    if (isRelative()) return t().compare.times(times(key, n))
+/** As short as it can be, for a place where there is a lot of them: a resource or
+ *  a group of them. Of oceans it is their number. */
+export function shortText(a: Attribute, n: number): string {
+    const key = resourceIn(a) ?? (isGroup(a) ? GROUPS[a][0]! : null)
+    const unit = key && resourceInfo(key).unit
+    if (!unit || !n) return String(n)
+    if (isRelative()) return shownAs(a, n)
     if (unit === "ore" && isInfinite()) return String(n)
     return amountText([key, n < 1 ? +n.toFixed(2) : +n.toPrecision(3)], false)
 }
@@ -189,6 +201,8 @@ interface Shown {
     pinned: Attribute[]
     /** Resources compared with an average system instead of amounts. */
     relative: boolean
+    /** Systems of a galaxy next to each other instead of under one another. */
+    beside: boolean
 }
 function readShown(): Shown {
     const from = raw(read(STORAGE_KEY))
@@ -200,6 +214,7 @@ function readShown(): Shown {
             rawList(from.pinned, ATTRIBUTES.length).includes(a),
         ),
         relative: from.relative === true,
+        beside: from.beside === true,
     }
 }
 const [shown, setShownOnly] = createSignal(readShown())
@@ -215,6 +230,8 @@ export const showsFacts = () => shown().facts
 export const showFacts = (facts: boolean) => setShown({ facts })
 export const isRelative = () => shown().relative
 export const showRelative = (relative: boolean) => setShown({ relative })
+export const isBeside = () => shown().beside
+export const showBeside = (beside: boolean) => setShown({ beside })
 export const pinned = () => shown().pinned
 export function togglePin(a: Attribute) {
     const next = toggle(pinned(), a)
@@ -242,8 +259,10 @@ export const attribute = (): Attribute | null => {
     const { by } = sorted()
     return by === "seed" ? null : by
 }
-/** Position of the card whose systems decide; null = all of them. */
-const [scope, setScope] = createSignal<number | null>(null)
+/** Whose systems decide: of the card at this position, or only one in a galaxy,
+ *  the one with the highest or the lowest value; null = all of them. */
+export type Scope = number | "most" | "least" | null
+const [scope, setScope] = createSignal<Scope>(null)
 export { sorted, scope, setScope }
 
 /** Once more by the same thing turns the order around. */
@@ -257,13 +276,25 @@ export const chosen = (): Attribute[] => {
     const by = attribute()
     return !by || pinned().includes(by) ? pinned() : [by, ...pinned()]
 }
-/** The systems of a galaxy that decide; null = they are not known yet. */
-export function deciding(seed: number): MapStar[] | null {
+/** Is only one system picked in every galaxy? */
+export const picksOne = () => typeof scope() === "string"
+/** The systems of a galaxy that decide about `a`; null = they are not known yet.
+ *  One system is picked by what the finds are sorted by. */
+export function deciding(seed: number, a: Attribute): MapStar[] | null {
     const all = systems[seed]
     if (!all) return null
-    const card = scope()
-    return card === null ? all.flat() : (all[card] ?? [])
+    const who = scope()
+    if (typeof who === "number") return all[who] ?? []
+    const stars = all.flat()
+    if (!who || !stars.length) return stars
+    const by = attribute() ?? a
+    const values = stars.map((s) => valueOf(s, by))
+    const best = who === "most" ? Math.max(...values) : Math.min(...values)
+    return [stars[values.indexOf(best)]!]
 }
+/** Was this system picked for the order? */
+export const isPicked = (seed: number, s: MapStar) =>
+    picksOne() && !!attribute() && !!deciding(seed, "total")?.includes(s)
 
 /** The finds in the order in which they are shown. */
 const [ordered, setOrdered] = createSignal(found())
@@ -301,7 +332,10 @@ async function sort(seeds: number[], { by, down }: Order) {
             seeds
                 .map(
                     (seed) =>
-                        [seed, valueOfAll(deciding(seed) ?? [], by)] as const,
+                        [
+                            seed,
+                            valueOfAll(deciding(seed, by) ?? [], by),
+                        ] as const,
                 )
                 .sort(([a, x], [b, y]) => (down ? y - x : x - y) || a - b)
                 .map(([seed]) => seed),
@@ -310,7 +344,10 @@ async function sort(seeds: number[], { by, down }: Order) {
 }
 createRoot(() => {
     const cards = () => run()?.key
-    createEffect(on(cards, () => setScope(null), { defer: true }))
+    // Cards are other ones now.
+    createEffect(
+        on(cards, () => !picksOne() && setScope(null), { defer: true }),
+    )
     createEffect(
         on(
             // Groups are sorted by what is shown.

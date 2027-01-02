@@ -10,6 +10,9 @@ It is a fork of [DoubleUTH/DSP-Seed-Finder](https://github.com/DoubleUTH/DSP-See
 - **Results**: how rare the cards are, how long the search takes, and what has been found. A search can be stopped at any time and goes on later from the same place. It can go through all seeds or only a range of them, such as 200000 to 400000. Every found system can show its resources, star and planets, and the results can be sorted by any of it, or by all resources together, where rarer ones count more. What was found can be saved with its cards, and exported as a file for this page or as a table for a spreadsheet.
 - **Galaxy**: map of any seed. A click on a star shows its planets and all resources, a double click opens the system.
 - **Saved**: cards, whole requests and results of searches can be saved, exported and imported.
+- **Averages**: what an average system has of each resource, how many systems have it, and how rare it is.
+
+Ctrl and the mouse wheel change the size of the middle of the page.
 
 Amounts of resources are the real ones, not estimates. Everything runs on your computer and nothing is sent anywhere.
 

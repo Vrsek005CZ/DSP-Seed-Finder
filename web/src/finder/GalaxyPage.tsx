@@ -39,7 +39,7 @@ import {
 import { RESOURCES, STARS, resourceInfo } from "./game"
 import { language, t } from "./lang"
 import { page } from "./library"
-import { INFINITE, setState, state } from "./model"
+import { INFINITE, cardName, setState, state } from "./model"
 import { Check, Head, useWidth } from "./controls"
 import { FoundSteps, chooseFound } from "./Results"
 import { query } from "./search"
@@ -581,11 +581,59 @@ const SystemResources: Component<{ star: MapStar }> = (props) => {
     )
 }
 
+/** Where in the shown galaxy the wanted systems are. */
+const FoundHere: Component = () => {
+    const MOST = 3
+    return (
+        <Show when={matches()?.length && state.cards.length}>
+            <Head title={t().galaxy.wanted} />
+            <ul class="gx-at">
+                <For each={state.cards}>
+                    {(card, i) => {
+                        // Its own system first, then others that would do as well.
+                        const stars = () => {
+                            const m = matches()?.[i()]
+                            return m ? [...new Set([...m.taken, ...m.all])] : []
+                        }
+                        return (
+                            <li>
+                                <span>{cardName(card)}</span>
+                                <span>
+                                    <For each={stars().slice(0, MOST)}>
+                                        {(n) => (
+                                            <button
+                                                type="button"
+                                                classList={{ on: star() === n }}
+                                                onClick={() => choose(n)}
+                                            >
+                                                {galaxy()?.stars[n]?.name}
+                                            </button>
+                                        )}
+                                    </For>
+                                    <Show when={stars().length > MOST}>
+                                        {t().left.andMore(
+                                            stars().length - MOST,
+                                        )}
+                                    </Show>
+                                    <Show when={!stars().length}>
+                                        {t().left.notHere}
+                                    </Show>
+                                </span>
+                            </li>
+                        )
+                    }}
+                </For>
+            </ul>
+        </Show>
+    )
+}
+
 export const StarPanel: Component = () => {
     let body!: HTMLDivElement
     const width = useWidth(() => body)
     return (
         <div ref={body}>
+            <FoundHere />
             <Show when={chosenStar()} keyed>
                 {(s) => (
                     <>

@@ -211,8 +211,37 @@ svg {
     display: flex;
     flex-direction: column;
 }
+/* Without the panel on the left. */
+.fx-shell.bare {
+    grid-template-columns: minmax(0, 1fr) 324px;
+}
 .fx-mid {
+    position: relative;
     overflow: hidden;
+}
+/* What Ctrl and the wheel make bigger or smaller. */
+.fx-page {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+.fx-page[hidden] {
+    display: none;
+}
+.fx-zoom {
+    position: absolute;
+    z-index: 2;
+    right: 24px;
+    bottom: 12px;
+    padding: 3px 10px;
+    font-size: 14px;
+    border: 1px solid var(--dot);
+    background: var(--panel);
+    color: var(--ink);
+}
+.fx-zoom:hover {
+    border-color: var(--ink);
 }
 .fx-left {
     border-right: 1px solid var(--line);
@@ -1522,19 +1551,79 @@ svg {
     font-size: 12px;
     color: var(--hot);
 }
-.cd-at {
+/* What the results were searched for. */
+.sd-facts {
+    margin: 0 var(--pad) 12px;
+    font-size: 13px;
+}
+.sd-facts div {
     display: flex;
-    flex-wrap: wrap;
-    gap: 2px 10px;
-    padding: 5px 11px 7px;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 4px 0;
     border-top: 1px solid var(--hair);
+}
+.sd-facts dt {
+    color: var(--ink2);
+}
+.sd-facts dd {
+    margin: 0;
+    font-size: 15px;
+    color: var(--ink);
+}
+.cd.sd {
+    padding: 9px 11px;
+}
+.cd.sd:hover {
+    border-color: var(--hair);
+}
+.sd b {
+    font-weight: 600;
+}
+.sd div + div {
+    margin-top: 8px;
+    border-top: 1px dotted var(--line);
+}
+.sd p {
     font-size: 12px;
+    line-height: 17px;
+    color: var(--ink2);
+}
+.sd-go .sr-stops {
+    padding-top: 11px;
+}
+/* Systems of the cards in the shown galaxy. */
+.gx-at {
+    margin: 0 var(--pad);
+    padding-bottom: 4px;
+    font-size: 12px;
+    line-height: 20px;
+    border-bottom: 1px solid var(--hair);
+}
+.gx-at li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+}
+.gx-at li > span {
     color: var(--ink3);
 }
-.cd-at button {
+.gx-at li > span:first-child {
+    color: var(--ink2);
+}
+.gx-at li > span + span {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 10px;
+}
+.gx-at button {
     color: var(--hot);
 }
-.cd-at button:hover,
+.gx-at button.on {
+    color: var(--ink);
+}
+.gx-at button:hover,
 .rs-top button:hover,
 .rs-old button:hover {
     text-decoration: underline;
@@ -1590,7 +1679,7 @@ svg {
 .rs-l li {
     border-bottom: 1px solid var(--hair);
     content-visibility: auto;
-    contain-intrinsic-height: auto 62px;
+    contain-intrinsic-height: auto 106px;
 }
 .rs-l li.on {
     box-shadow: inset 2px 0 var(--home);
@@ -1609,15 +1698,16 @@ svg {
 }
 .rs-n {
     flex: none;
-    width: 8.2ch;
+    /* The names of values are longer than seeds. */
+    width: 138px;
+    margin-right: -16px;
     font-size: 26px;
     line-height: 32px;
     color: var(--big);
 }
 .rs-a {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 24px;
+    flex: 1;
+    min-width: 0;
 }
 .rs-s {
     display: flex;
@@ -1651,6 +1741,124 @@ svg {
 }
 .rs-d small {
     font-size: inherit;
+}
+/* ---------- averages ---------- */
+.av {
+    container-type: inline-size;
+}
+.av table {
+    width: calc(100% - 2 * var(--pad));
+    max-width: 920px;
+    margin: 14px var(--pad) 32px;
+    border-collapse: collapse;
+    font-size: 14px;
+}
+.av th {
+    font-weight: 400;
+    text-align: left;
+}
+.av thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--ink2);
+    background: var(--sky);
+}
+.av thead th:nth-child(2),
+.av thead th:nth-child(3),
+.av td:nth-child(2),
+.av td:nth-child(3) {
+    padding-right: 32px;
+    text-align: right;
+}
+.av tbody tr {
+    border-bottom: 1px solid var(--hair);
+}
+.av tbody tr:not(.av-g):hover {
+    background: var(--hover);
+}
+.av tbody th {
+    padding: 4px 12px 4px 0;
+}
+.av tbody th span {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.av img {
+    flex: none;
+    width: 24px;
+    height: 24px;
+}
+.av td.num {
+    font-size: 15px;
+    white-space: nowrap;
+    color: var(--ink);
+}
+/* There is more about it when the mouse is there. */
+.av thead span[data-tip] {
+    text-decoration: underline dotted var(--ink3);
+    text-underline-offset: 4px;
+    cursor: help;
+}
+.av .av-g .av-o {
+    text-align: left;
+    font-size: 12px;
+    color: var(--ink2);
+}
+.av .av-g th {
+    padding-top: 18px;
+    font-size: 13px;
+    font-weight: 600;
+}
+.av .av-g .num {
+    padding-top: 18px;
+    font-weight: 400;
+    color: var(--ink2);
+}
+.av td:nth-child(n + 4) {
+    width: 23%;
+    padding-right: 24px;
+}
+.av-b {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.av-b b {
+    flex: none;
+    width: 50px;
+    font-size: 15px;
+    color: var(--ink);
+}
+/* The same number as a picture. */
+.av-b > i {
+    flex: 1;
+    min-width: 0;
+    height: 4px;
+    background: var(--tint);
+}
+.av-b > i > i {
+    display: block;
+    height: 100%;
+    background: var(--ink2);
+}
+.av-b.scarce > i > i {
+    background: var(--hot);
+}
+@container (width < 640px) {
+    /* No room for the pictures of the numbers. */
+    .av-b > i {
+        display: none;
+    }
+    .av thead th:nth-child(n + 2),
+    .av td:nth-child(n + 2) {
+        width: auto;
+        padding-right: 16px;
+    }
 }
 /* ---------- comparing the results ---------- */
 .cp {
@@ -1716,22 +1924,25 @@ svg {
 .cp-sort .cp-pin.kept button {
     color: var(--sky);
 }
-/* One of two ways to show the resources. */
+/* One of two ways to show the results. */
 .cp-m {
     display: flex;
     border: 1px solid var(--hair);
 }
-.cp-sort .cp-m button {
+.cp-sort .cp-m button,
+.cp-bar .cp-m button {
     padding: 2px 8px;
     font-size: 12px;
     line-height: 16px;
     color: var(--ink2);
     text-decoration: none;
 }
-.cp-sort .cp-m button:hover {
+.cp-sort .cp-m button:hover,
+.cp-bar .cp-m button:hover {
     background: var(--hover);
 }
-.cp-sort .cp-m button[aria-pressed="true"] {
+.cp-sort .cp-m button[aria-pressed="true"],
+.cp-bar .cp-m button[aria-pressed="true"] {
     background: var(--tint);
     color: var(--ink);
     box-shadow: inset 0 -2px var(--ink);
@@ -1796,6 +2007,15 @@ svg {
     font-size: 12px;
     color: var(--ink2);
 }
+.cp-m path {
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.3;
+}
+.cp-m svg {
+    display: block;
+    margin: 1px 0;
+}
 .cp-in select {
     height: 30px;
     padding: 0 4px;
@@ -1813,42 +2033,91 @@ svg {
 .rs-n small.on {
     color: var(--hot);
 }
+/* Whose the numbers below it are. */
+.rs-n .rs-of {
+    margin-top: 3px;
+    font: 12px / 15px var(--font);
+    color: var(--ink2);
+}
 .rs-n small span {
     margin-left: 1px;
     font: 11px / 13px var(--font);
     color: var(--ink2);
 }
-.rs-l li:has(.full) {
-    contain-intrinsic-height: auto 106px;
-}
-/* The names of the values are longer than seeds. */
-.rs-l li:has(.full) .rs-n {
-    width: 138px;
-    margin-right: -16px;
-}
-.rs-a.full {
-    container-type: inline-size;
-    flex: 1;
-    min-width: 0;
-    gap: 0;
-}
 .rs-y {
+    container-type: inline-size;
     display: grid;
     grid-template-columns: 158px minmax(0, 1fr);
     align-items: center;
     gap: 2px 10px;
     width: 100%;
+    max-width: 860px;
     padding: 5px 0;
 }
-.rs-y + .rs-y {
+.rs-l:not(.beside) .rs-y + .rs-y {
     border-top: 1px dotted var(--hair);
 }
-.rs-a.full .rs-d {
+/* The one system that decides about the order. */
+.picked .rs-s b {
+    color: var(--hot);
+}
+/* Next to each other, as many as there is room for. */
+.beside .rs-a {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    align-items: start;
+    gap: 0 16px;
+}
+/* Each in its own frame: numbers of two systems must not run together. */
+.beside.wide .rs-a {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 334px), 1fr));
+    gap: 12px;
+}
+.beside.wide .rs-y {
+    padding: 7px 9px;
+    border: 1px solid var(--line);
+    background: rgb(255 255 255 / 0.025);
+}
+.beside.wide .picked {
+    border-color: var(--hot);
+}
+/* No room for the seed next to its systems. */
+.rs {
+    container-type: inline-size;
+}
+@container (width < 540px) {
+    .rs-l .rs-l-b {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 4px;
+    }
+    .rs-l-b .rs-n {
+        width: auto;
+    }
+    .rs-l-b .rs-a {
+        flex: none;
+        width: 100%;
+    }
+    .rs-top .ed-or {
+        grid-column: 1 / -1;
+        flex-wrap: wrap;
+    }
+}
+.beside .rs-d {
+    grid-column: 1 / -1;
+}
+.rs-a .rs-d {
     padding-top: 4px;
 }
-.cp-s {
-    display: grid;
-    gap: 3px;
+/* With all resources a row is tall and easier to follow from its top. */
+.rs-l.open li {
+    contain-intrinsic-height: auto 320px;
+}
+.rs-l.open button {
+    align-items: flex-start;
+}
+.rs-l.beside:not(.open) li {
+    contain-intrinsic-height: auto 62px;
 }
 .cp-f {
     display: flex;
@@ -1883,47 +2152,116 @@ svg {
 .cp-f .no {
     opacity: 0.5;
 }
+/* A name of the group and its resources, under one another in all systems. */
 .cp-r {
     display: grid;
-    grid-template-columns: repeat(10, minmax(0, 1fr));
-    gap: 2px 0;
+    grid-column: 1 / -1;
+    grid-template-columns: max-content repeat(7, minmax(0, 1fr));
+    gap: 4px 0;
+    padding: 6px 0 6px 36px;
 }
 .cp-r > span {
     display: flex;
     align-items: center;
-    gap: 3px;
+    gap: 5px;
+    min-height: 24px;
     white-space: nowrap;
+}
+.cp-r .cp-l {
+    justify-content: space-between;
+    margin-right: 14px;
+    padding-right: 14px;
+    border-right: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--ink2);
+}
+/* Everything of the group together; always as wide, so that the tables of all
+   systems are in line. */
+.cp-l b {
+    min-width: 52px;
+    text-align: right;
+}
+/* Three gases, then two oceans at the end of the same line. */
+.cp-r .late {
+    grid-column: span 2;
+    justify-content: flex-end;
+    margin: 0;
+    border: 0;
 }
 .cp-r img {
     flex: none;
-    width: 16px;
-    height: 16px;
+    width: 24px;
+    height: 24px;
 }
 .cp-r b {
-    font-size: 11px;
-    font-weight: 400;
-    color: var(--ink2);
-}
-.cp-r .kept b {
-    font-weight: 700;
+    position: relative;
+    top: 1px;
+    font-size: 14px;
     color: var(--ink);
 }
+/* What is not there. */
+.cp-r b.no,
+.cp-r .no b {
+    font-weight: 400;
+    color: var(--ink3);
+    opacity: 0.6;
+}
+.cp-r .no img {
+    opacity: 0.28;
+    filter: grayscale(1);
+}
+.cp-r b.kept,
+.cp-r .kept b {
+    text-decoration: underline;
+    text-decoration-color: var(--ink3);
+    text-underline-offset: 3px;
+}
+.cp-r b.on,
 .cp-r .on b {
-    font-weight: 700;
     color: var(--hot);
+    opacity: 1;
 }
-@container (width < 670px) {
-    .rs-y {
-        grid-template-columns: minmax(0, 1fr);
+@container (width < 560px) {
+    .cp-f {
+        grid-area: 2 / 1 / auto / -1;
     }
-}
-@container (width < 510px) {
-    /* Without empty places there is room for all of them. */
     .cp-r {
-        grid-template-columns: repeat(auto-fill, minmax(54px, 1fr));
+        padding-left: 0;
     }
-    .cp-r .empty {
-        display: none;
+    .cp-r > span {
+        gap: 3px;
+    }
+    .cp-r .cp-l {
+        margin-right: 8px;
+        padding-right: 8px;
+    }
+    .cp-r img {
+        width: 20px;
+        height: 20px;
+    }
+    .cp-r b {
+        font-size: 13px;
+    }
+}
+/* The numbers go under the pictures and the names. */
+@container (width < 470px) {
+    .cp-r {
+        grid-template-columns: fit-content(60px) repeat(7, minmax(0, 1fr));
+    }
+    .cp-l:not(.late) {
+        flex-direction: column;
+        white-space: normal;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 0;
+    }
+    .cp-l b {
+        min-width: 40px;
+        text-align: left;
+    }
+    .cp-r > span:not(.cp-l) {
+        flex-direction: column;
+        gap: 0;
     }
 }
 .rs-power {
@@ -2004,7 +2342,7 @@ svg {
 
 /* ---------- the galaxy of a seed ---------- */
 .fx-shell.galaxy {
-    grid-template-columns: 284px minmax(0, 1fr) 400px;
+    grid-template-columns: minmax(0, 1fr) 400px;
 }
 .gx {
     flex: 1;
@@ -2518,8 +2856,11 @@ svg {
     .fx-shell {
         grid-template-columns: 260px minmax(0, 1fr) 290px;
     }
+    .fx-shell.bare {
+        grid-template-columns: minmax(0, 1fr) 290px;
+    }
     .fx-shell.galaxy {
-        grid-template-columns: 236px minmax(0, 1fr) 330px;
+        grid-template-columns: minmax(0, 1fr) 330px;
     }
     .gx-types {
         display: none !important;

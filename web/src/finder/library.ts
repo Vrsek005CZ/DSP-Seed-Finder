@@ -252,7 +252,7 @@ export function replaceCards(
 // ---------- actions ----------
 
 export const [page, setPage] = createSignal<
-    "cards" | "results" | "galaxy" | "saved"
+    "cards" | "results" | "galaxy" | "saved" | "averages"
 >("cards")
 
 /** Name of the saved search whose finds are shown; empty = not saved. */
@@ -307,6 +307,10 @@ export const whyNotAdd = (s: SavedSystem) =>
     s.card.start ? whyNoStart() : whyNoCard(needOf(asCard(s.card)))
 export const addSystem = (s: SavedSystem) =>
     putCard({ ...readCard(s.card)!, savedAs: s.name })
+
+/** For a page where the cards are not in sight: it says that it was added. */
+export const addAndTell = (s: SavedSystem) =>
+    replaceCards(t().done.added(s.name), () => addSystem(s))
 
 export function showSetup(s: PackedSetup, savedAs: string) {
     const setup = readSetup(s)

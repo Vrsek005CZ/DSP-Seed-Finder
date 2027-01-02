@@ -448,6 +448,7 @@ export const en = {
         galaxy: "Galaxy",
         results: "Results",
         saved: "Saved",
+        averages: "Averages",
         stars: "Stars",
         resources: "Resources",
         infinite: "Infinite",
@@ -623,7 +624,14 @@ export const en = {
         lockedNote: "One side always faces the star",
     },
 
+    /** Size of the middle of the page. */
+    zoom: {
+        now: (n: number) => `${Math.round(n)}%`,
+        reset: "Back to the normal size. Ctrl and the wheel change it.",
+    },
+
     galaxy: {
+        wanted: "Systems you look for",
         seed: "Seed",
         seedHint: "A number of up to 8 digits, as the game shows it",
         random: "Random",
@@ -727,8 +735,15 @@ export const en = {
         /** `r` = the range; null = all seeds. */
         checked: (n: number, share: number, r: SeedRange | null) =>
             `${n === 1 ? "1 seed" : `${whole(n)} seeds`} checked, ${percent(share)} of ${r ? `those from ${r.first} to ${r.last}` : "all"}.`,
+        /** Above the cards that the results belong to. */
+        searched: "What was searched for",
+        between: (r: SeedRange | null) =>
+            r ? `${r.first} – ${r.last}` : "all 100 million",
+        change: "Change",
+        changeTip: "Opens these cards on the Systems page",
+        putBack: "The cards of the results are back.",
         outdated:
-            "The cards on the left or the range of seeds have changed since. This is what was found before.",
+            "The cards on the Systems page or the range of seeds have changed since. This is what was found before.",
         nothingYet: "Galaxies appear here as soon as they are found.",
         nothing: "Continue the search, or ask for less.",
         /** Everything has been checked; `some` = it was only a range. */
@@ -807,15 +822,21 @@ export const en = {
             rare: "Rare",
             gases: "Gases",
         },
-        sums: "An average system has 1×. The rarer a resource is, the more its amount counts. Ores are one half of all resources; rare ones and gases are the other half.",
+        sums: "An average system has 1×. The rarer a resource is, the more its amount counts. Ores are one half of all resources; rare ones and gases are the other half. A single resource is compared only with systems that have it.",
         shownAs:
             "How the results show resources and their groups. Groups are also sorted by what is shown.",
+        /** On so many planets of a system. */
+        oceans: (name: string, n: number) =>
+            `${name}: ocean on ${plural(n, "planet")}`,
         withoutOil: (amount: string) => `${amount} without crude oil`,
         amounts: "Amounts",
         average: "× average",
         /** So many times more than in an average system. */
         times: (n: string) => `${n}×`,
         timesAverage: (n: string) => `${n}× as much as one average system has`,
+        /** Of a resource that not every system has. */
+        timesWhereItIs: (n: string) =>
+            `${n}× as much as an average system that has it`,
         kinds: "Planets of a type",
         resources: "Resources",
         facts: "Stars and planets",
@@ -823,14 +844,66 @@ export const en = {
         seed: "Seed",
         sorted: (name: string, down: boolean) =>
             `Sorted by ${name}, ${down ? "highest" : "lowest"} first`,
+        layout: "How the systems of a galaxy are placed",
+        layouts: ["Systems under one another", "Systems next to each other"],
+        /** Above the numbers under a seed: whose they are. */
+        of: {
+            all: "All systems",
+            most: (name: string) => `Highest: ${name}`,
+            least: (name: string) => `Lowest: ${name}`,
+        },
         /** Whose numbers decide about the order. */
         scope: "Systems that decide",
         everywhere: "all systems together",
+        only: {
+            most: "only the system with the most",
+            least: "only the system with the least",
+        },
         scopeTip:
-            "Amounts and numbers of planets are added up. Of luminosity and spheres the best one counts, of distances the farthest one.",
+            "Amounts and numbers of planets are added up. Of luminosity and spheres the best one counts, of distances the farthest one. Or only one system of every galaxy decides: the one with the most or the least of what the results are sorted by.",
         reading: (share: number) => `Reading systems, ${percent(share)}`,
         tooMany:
             "All found systems would have to be read, and that would take too long. It works with up to 2,000 galaxies.",
+    },
+
+    /** What an average system has. */
+    averages: {
+        title: "Average system",
+        /** `resources` = null means infinite. */
+        setting: (resources: number | null) =>
+            resources === null
+                ? "With infinite resources, in numbers of veins. Resources at the top change it."
+                : `With ${resources}× resources. Resources at the top change it.`,
+        resource: "Resource",
+        average: "Average",
+        where: "Average where it is",
+        systems: "Systems with it",
+        rarity: "Rarity",
+        share: (n: number) => `${n.toFixed(n < 10 || n > 99 ? 1 : 0)}%`,
+        planets: (n: number) => plural(n, "planet"),
+        ocean: {
+            what: "An ocean never runs out, so planets with one are counted, not an amount.",
+            /** `n` = on so many planets in 100 systems. */
+            average: (name: string, n: number) =>
+                `${name}: 100 systems have about ${n.toFixed(0)} planets with such an ocean. Systems without one count too.`,
+            where: (name: string, n: number) =>
+                n > 1.02
+                    ? `${name}: a system that has such an ocean has it on ${n} planets on average. Mostly it is one planet, sometimes two or more.`
+                    : `${name}: a system that has such an ocean has it almost always on a single planet.`,
+            share: (name: string, n: number) =>
+                `${name}: ${n.toFixed(0)} of 100 systems have at least one planet with such an ocean.`,
+        },
+        times: (n: number) =>
+            `${n.toLocaleString("en-US", { maximumFractionDigits: n < 10 ? 1 : 0 })}×`,
+        help: {
+            average:
+                "What one system has if all systems count, also those that have none of it. In the results, Ores, Rare, Gases and All resources are compared with it.",
+            where: "Only systems that have it count. In the results, a single resource is compared with it.",
+            systems: "How many systems have at least a bit of it.",
+            rarity: "How many times less of it there is than of the most common one of its kind. It puts together how many systems have it and how much of it they have. Ores and rare resources are compared with copper, gases with hydrogen, oceans with water. Crude oil has nothing to be compared with.",
+        },
+        fromTitle: "Where the numbers come from",
+        from: "All systems of 10,522 random galaxies with 64 stars. Numbers of veins for infinite resources come from 5,261 galaxies.",
     },
 
     /** Files with prepared answers. */
@@ -856,7 +929,7 @@ export const en = {
         complete: (bytes: number, folder: string) =>
             `All seeds are prepared: ${bytesText(bytes)} in the folder “${folder}”.`,
         share: percent,
-        notNow: "Not used for the cards on the left: it works only for galaxies of 64 stars with 1× resources.",
+        notNow: "Not used for your cards: it works only for galaxies of 64 stars with 1× resources.",
         trouble: {
             full: (bytes: number) =>
                 `There is not enough free space on the disk. ${bytesText(bytes)} more is needed.`,
@@ -878,7 +951,7 @@ export const en = {
         nothing: "Nothing is saved yet.",
         galaxies: "Galaxies",
         noGalaxy:
-            "No galaxy yet. Save above the cards on the left keeps all of them together, with the number of stars and the resources.",
+            "No galaxy yet. Save above the cards on the Systems page keeps all of them together, with the number of stars and the resources.",
         systems: "Systems",
         noSystem:
             "No system yet. Open a card and choose Save system above its drawing.",
@@ -893,12 +966,11 @@ export const en = {
         ) =>
             `${whole(found)} found, ${share === null ? "" : `${percent(share)} of `}${r ? `seeds ${r.first} to ${r.last}` : "all seeds"} checked.`,
         show: "Show",
-        showTip:
-            "Replaces the cards on the left and what is on the Results page",
+        showTip: "Replaces your cards and what is on the Results page",
         open: "Open",
-        openTip: "Replaces the cards on the left",
+        openTip: "Replaces your cards",
         add: "Add",
-        addTip: "Adds it to the cards on the left",
+        addTip: "Adds it to your cards",
         delete: "Delete",
         name: "Name",
         nameTaken: "This name is already used.",
@@ -951,6 +1023,7 @@ export const en = {
         replaced: (name: string) => `Replaced “${name}”.`,
         deleted: (name: string) => `Deleted “${name}”.`,
         renamed: (name: string) => `Renamed to “${name}”.`,
+        added: (name: string) => `Added “${name}” to your cards.`,
         /** `instead` = there were other cards before. */
         opened: (name: string, instead: boolean) =>
             `Opened “${name}”${instead ? " instead of the cards that were here" : ""}.`,

@@ -418,13 +418,15 @@ export function givenBy(v: Spec, key: ResourceKey): Given | null {
 export const isLimit = (r: Range) => r.minDist > 0 || r.maxDist !== null
 
 /** All links of a card, also those that the other card has. */
-export function linksOf(c: Card): { link: Link; other: Card }[] {
+export function linksOf(
+    c: Card,
+    cards = state.cards,
+): { link: Link; other: Card }[] {
     const own = c.links.flatMap((link) => {
-        const other =
-            link.to === c.id ? c : state.cards.find((o) => o.id === link.to)
+        const other = link.to === c.id ? c : cards.find((o) => o.id === link.to)
         return other ? { link, other } : []
     })
-    const theirs = state.cards
+    const theirs = cards
         .filter((other) => other.id !== c.id)
         .flatMap((other) =>
             other.links
@@ -665,21 +667,21 @@ export const systemFacts = (
 export const cardTitle = (c: Card, v?: Spec) =>
     t().card.title(systemFacts(c, v))
 /** Cards that share a title are numbered. */
-export function cardName(c: Card) {
+export function cardName(c: Card, cards = state.cards) {
     const title = cardTitle(c)
-    const same = state.cards.filter((o) => cardTitle(o) === title)
+    const same = cards.filter((o) => cardTitle(o) === title)
     const i = same.findIndex((o) => o.id === c.id)
     return same.length > 1 && i >= 0 ? t().card.numbered(title, i + 1) : title
 }
 /** Name of a linked card; null = it is the same one. */
-const nameIn = (c: Card, other: Card) =>
-    other.id === c.id ? null : cardName(other)
+const nameIn = (c: Card, other: Card, cards = state.cards) =>
+    other.id === c.id ? null : cardName(other, cards)
 export const distText = (r: Range) => t().card.distance(r.minDist, r.maxDist)
-export const linkFacts = (c: Card): LinkFacts[] =>
-    linksOf(c)
+export const linkFacts = (c: Card, cards = state.cards): LinkFacts[] =>
+    linksOf(c, cards)
         .filter(({ link }) => isLimit(link))
         .map(({ link, other }) => ({
-            to: nameIn(c, other),
+            to: nameIn(c, other, cards),
             many: other.count > 1,
             minDist: link.minDist,
             maxDist: link.maxDist,
@@ -693,7 +695,7 @@ const wishes = (w: Wanted): Wish[] => wantedKeys(w).map((k) => [k, w[k]!])
 /** A planet without any wish. */
 const isPlain = (s: Slot) =>
     !s.kinds.length && !s.tidal && !wantedKeys(s.wanted).length
-function planetFacts(v: Spec, s: Slot): PlanetFacts {
+function planetFacts(v: Spec, s: Slot, veins: boolean): PlanetFacts {
     const moons = moonsOf(v, s.id)
     return {
         kinds: s.kinds,
@@ -701,12 +703,15 @@ function planetFacts(v: Spec, s: Slot): PlanetFacts {
         anyGiant: isAnyGiant(s),
         tidal: s.tidal,
         wanted: wishes(s.wanted),
-        veins: countsVeins(),
-        moons: moons.filter((m) => !isPlain(m)).map((m) => planetFacts(v, m)),
+        veins,
+        moons: moons
+            .filter((m) => !isPlain(m))
+            .map((m) => planetFacts(v, m, veins)),
         plainMoons: moons.filter(isPlain).length,
     }
 }
-function cardFacts(c: Card, v: Spec): CardFacts {
+function cardFacts(c: Card, v: Spec, setup: Setup): CardFacts {
+    const veins = setup.resources === INFINITE
     const own = v.slots.filter((s) => s.around === null)
     // What the planets bring anyway is said with the planets.
     const extra = Object.entries(v.wanted).filter(
@@ -716,15 +721,18 @@ function cardFacts(c: Card, v: Spec): CardFacts {
         ...systemFacts(c, v),
         minDist: v.minDist,
         maxDist: v.maxDist,
-        links: linkFacts(c),
+        links: linkFacts(c, setup.cards),
         // A planet without any wish only adds to the count.
         planets: v.planets || (own.some(isPlain) ? v.slots.length : 0),
         exactPlanets: v.exactPlanets,
         wanted: wishes(Object.fromEntries(extra)),
-        veins: countsVeins(),
-        described: own.filter((s) => !isPlain(s)).map((s) => planetFacts(v, s)),
+        veins,
+        described: own
+            .filter((s) => !isPlain(s))
+            .map((s) => planetFacts(v, s, veins)),
         more: v.more,
     }
 }
 /** The whole card in one sentence. */
-export const sentence = (c: Card, v: Spec) => t().card.text(cardFacts(c, v))
+export const sentence = (c: Card, v: Spec, setup: Setup = state) =>
+    t().card.text(cardFacts(c, v, setup))

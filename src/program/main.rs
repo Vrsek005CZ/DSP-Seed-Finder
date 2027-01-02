@@ -166,9 +166,15 @@ fn open_page(window: &Window, line: &Line) -> wry::Result<WebView> {
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_background_color(SKY)
         .with_browser_accelerator_keys(false)
-        .with_hotkeys_zoom(true)
+        // The page makes only its middle bigger.
+        .with_hotkeys_zoom(false)
         .with_url(format!("{}://localhost/", page::SCHEME))
         .build(window)
+        .and_then(|page| {
+            // It could be remembered from a version that made everything bigger.
+            page.zoom(1.0)?;
+            Ok(page)
+        })
 }
 
 fn choose_folder(id: u32, window: &Window, line: Line) {

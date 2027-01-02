@@ -16,7 +16,7 @@ import {
     SavedSearch,
     SavedSystem,
     Section,
-    addSystem,
+    addAndTell,
     asCard,
     closeMessage,
     content,
@@ -290,7 +290,7 @@ export const SavedPage: Component<{
                                         name={t().saved.add}
                                         tip={t().saved.addTip}
                                         why={whyNotAdd(s)}
-                                        onClick={() => addSystem(s)}
+                                        onClick={() => addAndTell(s)}
                                     >
                                         {t().saved.add}
                                     </Btn>
